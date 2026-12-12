@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.hardware.display.VirtualDisplayConfig
 import android.hardware.input.InputManager
 import android.os.Binder
 import android.os.Build
@@ -33,9 +34,9 @@ object Proto {
     /** Code Shizuku sends to make a user service exit. */
     const val DESTROY = 16777115
 
-    fun createDisplay(b: IBinder, s: Surface, w: Int, h: Int, dpi: Int): Int =
+    fun createDisplay(b: IBinder, s: Surface, w: Int, h: Int, dpi: Int, rate: Float): Int =
         call(b, CREATE, {
-            writeInt(w); writeInt(h); writeInt(dpi)
+            writeInt(w); writeInt(h); writeInt(dpi); writeFloat(rate)
             s.writeToParcel(this, 0)
         }) { readInt() }
 
@@ -103,6 +104,12 @@ class StretchService : Binder {
         if (Build.VERSION.SDK_INT >= 28) runCatching { HiddenApiBypass.addHiddenApiExemptions("L") }
     }
 
+    /** Called by the root engine when the app unbinds. */
+    fun shutdown() {
+        runCatching { display?.release() }
+        display = null
+    }
+
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         if (code == Proto.DESTROY) {
             runCatching { display?.release() }
@@ -116,8 +123,9 @@ class StretchService : Binder {
                     val w = data.readInt()
                     val h = data.readInt()
                     val dpi = data.readInt()
+                    val rate = data.readFloat()
                     val surface = Surface.CREATOR.createFromParcel(data)
-                    val id = createDisplay(w, h, dpi, surface)
+                    val id = createDisplay(w, h, dpi, rate, surface)
                     reply?.writeNoException()
                     reply?.writeInt(id)
                     return true
@@ -152,7 +160,7 @@ class StretchService : Binder {
         return true
     }
 
-    private fun createDisplay(w: Int, h: Int, dpi: Int, surface: Surface): Int {
+    private fun createDisplay(w: Int, h: Int, dpi: Int, rate: Float, surface: Surface): Int {
         display?.release()
         display = null
         // The display service only accepts "com.android.shell" from the shell uid, so leave root.
@@ -169,10 +177,34 @@ class StretchService : Binder {
         }
         if (Build.VERSION.SDK_INT >= 34) f = f or FLAG_OWN_FOCUS or FLAG_DEVICE_DISPLAY_GROUP
 
-        val vd = dm.createVirtualDisplay("StretchPlay", w, h, dpi, surface, f)
+        val vd = (if (Build.VERSION.SDK_INT >= 34 && rate > 0f) createWithRate(dm, w, h, dpi, surface, f, rate) else null)
+            ?: dm.createVirtualDisplay("StretchPlay", w, h, dpi, surface, f)
             ?: throw IllegalStateException("createVirtualDisplay returned null")
         display = vd
         return vd.display.displayId
+    }
+
+    /** Android 14+: ask the virtual display to run at the chosen refresh rate. Falls back if unsupported. */
+    @TargetApi(34)
+    private fun createWithRate(
+        dm: DisplayManager, w: Int, h: Int, dpi: Int, surface: Surface, flags: Int, rate: Float,
+    ): VirtualDisplay? = try {
+        val config = VirtualDisplayConfig.Builder("StretchPlay", w, h, dpi)
+            .setSurface(surface)
+            .setFlags(flags)
+            .setRequestedRefreshRate(rate)
+            .build()
+        val m = (DisplayManager::class.java.methods + DisplayManager::class.java.declaredMethods)
+            .firstOrNull { it.name == "createVirtualDisplay" && it.parameterTypes.firstOrNull() == VirtualDisplayConfig::class.java }
+        if (m == null) null else {
+            m.isAccessible = true
+            val args = arrayOfNulls<Any>(m.parameterTypes.size)
+            args[0] = config
+            m.invoke(dm, *args) as VirtualDisplay?
+        }
+    } catch (t: Throwable) {
+        Log.w(TAG, "refresh rate not applied", t)
+        null
     }
 
     private fun launch(displayId: Int, component: String) {

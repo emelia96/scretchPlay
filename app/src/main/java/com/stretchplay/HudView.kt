@@ -21,18 +21,24 @@ class HudView(context: Context) : View(context) {
     var showRam = true
     var showClock = true
 
+    var offsetX = 0f
+    var offsetY = 0f
+
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 11f * resources.displayMetrics.scaledDensity
         typeface = Typeface.MONOSPACE
-        setShadowLayer(2f, 0f, 0f, Color.BLACK)
+        setShadowLayer(4f, 0f, 0f, Color.BLACK)
     }
     private val clock = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     private var lastFrames = 0L
     private var lastFpsTs = 0L
     private var fps = 0
 
-    init { setWillNotDraw(false) }
+    init { 
+        setWillNotDraw(false)
+        setBackgroundColor(0x33000000)
+    }
 
     fun onFrame() {
         lastFrames++
@@ -48,6 +54,8 @@ class HudView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        canvas.translate(offsetX, offsetY)
+
         val ctx = context
         val lines = mutableListOf<String>()
         if (showFps) lines += "FPS $fps"
@@ -70,7 +78,7 @@ class HudView(context: Context) : View(context) {
         val x = 12f * resources.displayMetrics.density
         for (line in lines) {
             canvas.drawText(line, x, y, p)
-            y += p.textSize + 4f
+            y += p.textSize + 6f
         }
         if (showFps) postInvalidateOnAnimation()
     }

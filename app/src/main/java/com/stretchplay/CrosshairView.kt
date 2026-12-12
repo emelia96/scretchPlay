@@ -10,11 +10,12 @@ class CrosshairView(context: Context) : View(context) {
 
     enum class Shape { DOT, PLUS, PLUS_GAP, CIRCLE, CIRCLE_DOT, X, T_SHAPE, BRACKETS }
 
+    var isVisible = true
     var shape = Shape.PLUS_GAP
-    var size = 48f          // overall radius in dp
-    var thickness = 3f      // stroke width in dp
-    var gap = 8f            // center gap in dp
-    var alpha = 220         // 0..255
+    var size = 48f
+    var thickness = 3f
+    var gap = 8f
+    var alpha = 220
     var color = Color.WHITE
     var offsetX = 0f
     var offsetY = 0f
@@ -29,6 +30,8 @@ class CrosshairView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (!isVisible) return
+
         val cx = width / 2f + offsetX * d
         val cy = height / 2f + offsetY * d
         val s = size * d

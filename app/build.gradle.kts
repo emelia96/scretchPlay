@@ -29,7 +29,6 @@ dependencies {
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
     implementation("com.github.topjohnwu.libsu:service:6.0.0")
     
-    // Library ADB Bawaan
-    implementation("com.github.MuntashirAkon:libadb-android:1.0.1")
-    implementation("org.conscrypt:conscrypt-android:2.5.2")
+    // Library ADB Bawaan (Menggunakan adblib milik tananaev)
+    implementation("com.tananaev:adblib:1.3")
 }

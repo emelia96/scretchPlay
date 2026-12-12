@@ -11,8 +11,8 @@ android {
         applicationId = "com.stretchplay"
         minSdk = 29
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
     }
 
     buildFeatures { buildConfig = true }
@@ -28,4 +28,8 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
     implementation("com.github.topjohnwu.libsu:service:6.0.0")
+    
+    // Library ADB Bawaan
+    implementation("com.github.MuntashirAkon:libadb-android:1.0.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.2")
 }

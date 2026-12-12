@@ -22,7 +22,6 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import kotlin.system.exitProcess
 
-/** Binder protocol shared by the app and the Shizuku user service. */
 object Proto {
     const val DESCRIPTOR = "com.stretchplay.IStretchService"
     const val CREATE = IBinder.FIRST_CALL_TRANSACTION
@@ -30,8 +29,6 @@ object Proto {
     const val LAUNCH = IBinder.FIRST_CALL_TRANSACTION + 2
     const val INJECT = IBinder.FIRST_CALL_TRANSACTION + 3
     const val RELEASE = IBinder.FIRST_CALL_TRANSACTION + 4
-
-    /** Code Shizuku sends to make a user service exit. */
     const val DESTROY = 16777115
 
     fun createDisplay(b: IBinder, s: Surface, w: Int, h: Int, dpi: Int, rate: Float): Int =
@@ -52,7 +49,6 @@ object Proto {
 
     fun release(b: IBinder) = call(b, RELEASE, {}) {}
 
-    /** One-way, so touches never wait for the service. */
     fun inject(b: IBinder, ev: MotionEvent, displayId: Int) {
         val data = Parcel.obtain()
         try {
@@ -81,10 +77,6 @@ object Proto {
     }
 }
 
-/**
- * Runs inside the Shizuku process (shell uid, or root which drops to shell).
- * Creates the virtual display, launches the app on it and injects touches.
- */
 class StretchService : Binder {
 
     private val context: Context?
@@ -104,7 +96,6 @@ class StretchService : Binder {
         if (Build.VERSION.SDK_INT >= 28) runCatching { HiddenApiBypass.addHiddenApiExemptions("L") }
     }
 
-    /** Called by the root engine when the app unbinds. */
     fun shutdown() {
         runCatching { display?.release() }
         display = null
@@ -163,10 +154,9 @@ class StretchService : Binder {
     private fun createDisplay(w: Int, h: Int, dpi: Int, rate: Float, surface: Surface): Int {
         display?.release()
         display = null
-        // The display service only accepts "com.android.shell" from the shell uid, so leave root.
         if (Os.getuid() == 0) Os.setuid(SHELL_UID)
         val base = context
-            ?: throw IllegalStateException("Shizuku did not provide a Context. Update Shizuku to v13 or newer.")
+            ?: throw IllegalStateException("Shizuku did not provide a Context.")
         val dm = DisplayManager::class.java.getDeclaredConstructor(Context::class.java)
             .apply { isAccessible = true }
             .newInstance(ShellContext(base))
@@ -184,7 +174,6 @@ class StretchService : Binder {
         return vd.display.displayId
     }
 
-    /** Android 14+: ask the virtual display to run at the chosen refresh rate. Falls back if unsupported. */
     @TargetApi(34)
     private fun createWithRate(
         dm: DisplayManager, w: Int, h: Int, dpi: Int, surface: Surface, flags: Int, rate: Float,
@@ -208,7 +197,6 @@ class StretchService : Binder {
     }
 
     private fun launch(displayId: Int, component: String) {
-        // -S restarts the app so it opens on the virtual display instead of its old one.
         val p = ProcessBuilder("/system/bin/am", "start", "-S", "--display", displayId.toString(), "-n", component)
             .redirectErrorStream(true)
             .start()
@@ -233,10 +221,9 @@ class StretchService : Binder {
 
     private fun inject(ev: MotionEvent, displayId: Int) {
         setDisplayId.invoke(ev, displayId)
-        injectMethod.invoke(inputManager, ev, 0) // 0 = INJECT_INPUT_EVENT_MODE_ASYNC
+        injectMethod.invoke(inputManager, ev, 0)
     }
 
-    /** Makes system services see the caller as the shell package. */
     private class ShellContext(base: Context) : ContextWrapper(base) {
         override fun getPackageName() = SHELL_PACKAGE
         override fun getOpPackageName() = SHELL_PACKAGE

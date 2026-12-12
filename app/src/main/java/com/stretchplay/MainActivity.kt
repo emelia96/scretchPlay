@@ -81,6 +81,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lang.current = if (prefs.getString("lang", "EN") == "ID") Lang.Code.ID else Lang.Code.EN
+        AdbEngine.init()
 
         val disp = windowManager.defaultDisplay
         val m = DisplayMetrics()
@@ -276,7 +277,7 @@ class MainActivity : Activity() {
         card.addView(label(Lang.s("engine")))
         card.addView(chipRow(listOf("root", "adb", "shizuku").map { e ->
             chip(e.uppercase()) {
-                if (e == "adb") { toast(Lang.s("coming_soon")); return@chip }
+                if (e == "adb" && engine != "adb") showAdbSetup()
                 engine = e; refreshChips(); updateStatus()
             }.also { engineChips.add(e to it) }
         }))
@@ -340,10 +341,70 @@ class MainActivity : Activity() {
         parent.addView(footer)
     }
 
+    private fun showAdbSetup() {
+        val view = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        
+        view.addView(TextView(this).apply { 
+            text = Lang.s("adb_pair_title"); setTextColor(Color.GRAY); setTypeface(typeface, Typeface.BOLD) 
+        })
+        
+        val ipField = EditText(this).apply { 
+            hint = Lang.s("adb_ip"); setText("127.0.0.1"); setTextColor(Color.BLACK) 
+        }
+        val pairPort = EditText(this).apply { 
+            hint = Lang.s("adb_pair_port"); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(Color.BLACK) 
+        }
+        val pairCode = EditText(this).apply { 
+            hint = Lang.s("adb_code"); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(Color.BLACK) 
+        }
+        
+        view.addView(ipField)
+        view.addView(pairPort)
+        view.addView(pairCode)
+        
+        view.addView(TextView(this).apply { 
+            text = "\n" + Lang.s("adb_conn_title"); setTextColor(Color.GRAY); setTypeface(typeface, Typeface.BOLD) 
+        })
+        
+        val connPort = EditText(this).apply { 
+            hint = Lang.s("adb_conn_port"); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(Color.BLACK) 
+        }
+        view.addView(connPort)
+
+        AlertDialog.Builder(this)
+            .setTitle(Lang.s("adb_setup"))
+            .setView(view)
+            .setPositiveButton(Lang.s("adb_btn")) { _, _ ->
+                val ip = ipField.text.toString()
+                val pPort = pairPort.text.toString().toIntOrNull() ?: 0
+                val code = pairCode.text.toString()
+                val cPort = connPort.text.toString().toIntOrNull() ?: 0
+
+                Thread {
+                    var msg = ""
+                    if (pPort > 0 && code.isNotEmpty()) {
+                        val paired = AdbEngine.pair(ip, pPort, code)
+                        msg += if (paired) "Pair OK. " else "Pair Gagal. "
+                    }
+                    val connected = if (cPort > 0) AdbEngine.connect(ip, cPort) else false
+                    msg += if (connected) "Connect OK!" else "Connect Gagal!"
+
+                    runOnUiThread {
+                        toast(msg)
+                        updateStatus()
+                    }
+                }.start()
+            }
+            .setNegativeButton("BATAL", null)
+            .show()
+    }
+
     private fun toggleLang() {
         Lang.toggle()
         prefs.edit().putString("lang", Lang.current.name).apply()
-        // Rebuild UI in-place
         recreate()
     }
 
@@ -478,14 +539,10 @@ class MainActivity : Activity() {
         deployBtn.setTextColor(if (app == null) SUB else Color.WHITE)
     }
 
-    private fun shizukuReady(): Boolean = try {
-        Shizuku.pingBinder() && !Shizuku.isPreV11() &&
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-    } catch (t: Throwable) { false }
-
     private fun resolveEngine(): String? = when (engine) {
         "root" -> if (rootOk == true) "root" else null
-        "shizuku" -> if (shizukuReady()) "shizuku" else null
+        "shizuku" -> if (try { Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED } catch(e:Throwable){false}) "shizuku" else null
+        "adb" -> "adb"
         else -> null
     }
 
@@ -508,11 +565,11 @@ class MainActivity : Activity() {
             when (resolveEngine()) {
                 "root" -> "● ROOT" to OK
                 "shizuku" -> ("● SHIZUKU · " + if (Shizuku.getUid() == 0) "ROOT" else "ADB") to OK
+                "adb" -> "● ADB READY" to OK
                 else -> when {
                     rootOk == null -> "● ${Lang.s("checking")}" to WARN
                     engine == "root" -> "● ${Lang.s("no_root")}" to DANGER
-                    Shizuku.pingBinder() && !Shizuku.isPreV11() &&
-                        Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED ->
+                    Shizuku.pingBinder() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED ->
                         "● ${Lang.s("tap_grant")}" to WARN
                     else -> "● ${Lang.s("no_engine")}" to DANGER
                 }
@@ -527,7 +584,6 @@ class MainActivity : Activity() {
         try {
             if (!Shizuku.pingBinder()) toast("Shizuku tidak berjalan.")
             else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) updateStatus()
-            else if (Shizuku.shouldShowRequestPermissionRationale()) toast("Izin ditolak. Buka app Shizuku dan izinkan StretchPlay.")
             else Shizuku.requestPermission(1)
         } catch (t: Throwable) { toast("Shizuku error: $t") }
     }
@@ -537,10 +593,10 @@ class MainActivity : Activity() {
         if (comp == null || allApps.none { it.component == comp }) {
             toast(Lang.s("select_game_toast")); return
         }
-        val use = resolveEngine()
-        if (use == null) {
-            toast(Lang.s("no_engine_toast")); updateStatus(); return
+        if (engine == "adb" && resolveEngine() == null) {
+            toast("Hubungkan ADB Wireless terlebih dahulu di menu ENGINE."); return
         }
+        val use = resolveEngine() ?: run { toast(Lang.s("no_engine_toast")); updateStatus(); return }
         val size = currentSize() ?: run { toast(Lang.s("custom_size_toast")); return }
         val dpi = resolveDpi(size)
         prefs.edit()

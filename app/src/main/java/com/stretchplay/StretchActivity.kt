@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
+import android.graphics.Color
 import android.graphics.Matrix
 import android.os.Build
 import android.os.Bundle
@@ -21,11 +22,13 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.topjohnwu.superuser.ipc.RootService
 import rikka.shizuku.Shizuku
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class StretchActivity : Activity(), SurfaceHolder.Callback {
@@ -49,6 +52,7 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var crosshair: CrosshairView
     private lateinit var hud: HudView
     private lateinit var settingsPanel: LinearLayout
+    private lateinit var gearBtn: TextView
     private var settingsOpen = false
 
     private val args by lazy {
@@ -97,11 +101,12 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         hud = HudView(this)
-        root.addView(hud, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val hudParams = FrameLayout.LayoutParams(dp(130), dp(100), Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(16), dp(16), 0, 0)
+        }
+        root.addView(hud, hudParams)
 
-        // Gear button to open settings
-        val gear = TextView(this).apply {
+        gearBtn = TextView(this).apply {
             text = "⚙"
             textSize = 22f
             gravity = Gravity.CENTER
@@ -109,9 +114,10 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
             setBackgroundColor(0x66000000)
             setOnClickListener { toggleSettings() }
         }
-        root.addView(gear, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+        val gearParams = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply {
             marginEnd = dp(4)
-        })
+        }
+        root.addView(gearBtn, gearParams)
 
         settingsPanel = buildSettingsPanel()
         settingsPanel.visibility = View.GONE
@@ -120,13 +126,61 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
             marginEnd = dp(58)
         })
 
+        setupDraggable(gearBtn)
+        setupDraggable(hud)
+
         setContentView(root)
         hideBars()
 
         try {
-            if (engine == "root") RootService.bind(Intent(this, RootBackendService::class.java), conn)
-            else Shizuku.bindUserService(args, conn)
+            when (engine) {
+                "root" -> RootService.bind(Intent(this, RootBackendService::class.java), conn)
+                "shizuku" -> Shizuku.bindUserService(args, conn)
+                "adb" -> startAdbService()
+                else -> fail("Unknown engine: $engine")
+            }
         } catch (t: Throwable) { fail("Engine error ($engine):\n$t") }
+    }
+
+    private fun startAdbService() {
+        AdbContentProvider.binderCallback = { binder ->
+            service = binder
+            tryStart()
+        }
+        val cmd = "export CLASSPATH=$(pm path $packageName | cut -d: -f2) && app_process /system/bin com.stretchplay.AdbServiceMain"
+        AdbEngine.execute(cmd)
+    }
+
+    private fun setupDraggable(view: View) {
+        var dX = 0f
+        var dY = 0f
+        var lastAction = 0
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dX = v.x - event.rawX
+                    dY = v.y - event.rawY
+                    lastAction = MotionEvent.ACTION_DOWN
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (abs(event.rawX + dX - v.x) > 10 || abs(event.rawY + dY - v.y) > 10) {
+                        lastAction = MotionEvent.ACTION_MOVE
+                        v.x = event.rawX + dX
+                        v.y = event.rawY + dY
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (lastAction == MotionEvent.ACTION_MOVE) {
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
     }
 
     private fun buildSettingsPanel(): LinearLayout {
@@ -135,6 +189,8 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
             setPadding(dp(14), dp(14), dp(14), dp(14))
             setBackgroundColor(0xDD0F1626.toInt())
         }
+        
+        val headerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val title = TextView(this).apply {
             text = Lang.s("crosshair")
             setTextColor(0xFF00E5FF.toInt())
@@ -142,7 +198,17 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(0, 0, 0, dp(8))
         }
-        panel.addView(title)
+        headerRow.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val switchCross = Switch(this).apply {
+            isChecked = crosshair.isVisible
+            setOnCheckedChangeListener { _, isChecked ->
+                crosshair.isVisible = isChecked
+                crosshair.invalidate()
+            }
+        }
+        headerRow.addView(switchCross)
+        panel.addView(headerRow)
 
         panel.addView(slider("size", 5f, 200f, crosshair.size) {
             crosshair.size = it; crosshair.invalidate()
@@ -156,12 +222,25 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
         panel.addView(slider("alpha", 0f, 255f, crosshair.alpha.toFloat()) {
             crosshair.alpha = it.roundToInt(); crosshair.invalidate()
         })
-        panel.addView(slider("offset_x", -200f, 200f, crosshair.offsetX) {
-            crosshair.offsetX = it; crosshair.invalidate()
-        })
-        panel.addView(slider("offset_y", -200f, 200f, crosshair.offsetY) {
-            crosshair.offsetY = it; crosshair.invalidate()
-        })
+
+        val colorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        val colors = listOf(
+            Color.WHITE, Color.RED, Color.GREEN, Color.CYAN, Color.MAGENTA, Color.YELLOW
+        )
+        colors.forEach { c ->
+            val btn = View(this).apply {
+                setBackgroundColor(c)
+                setOnClickListener {
+                    crosshair.color = c
+                    crosshair.invalidate()
+                }
+            }
+            colorRow.addView(btn, LinearLayout.LayoutParams(0, dp(24), 1f).apply { marginEnd = dp(4) })
+        }
+        panel.addView(colorRow)
 
         val shapes = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -185,7 +264,7 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
         val close = TextView(this).apply {
             text = Lang.s("close")
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(10), dp(12), dp(10), dp(8))
             setTextColor(0xFFFF2E88.toInt())
             setOnClickListener { toggleSettings() }
         }
@@ -279,11 +358,13 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        AdbContentProvider.binderCallback = null
         val b = service
         if (b != null) runCatching { Proto.release(b) }
         runCatching {
             if (engine == "root") RootService.unbind(conn)
-            else Shizuku.unbindUserService(args, conn, true)
+            else if (engine == "shizuku") Shizuku.unbindUserService(args, conn, true)
+            else if (engine == "adb") AdbEngine.execute("pkill -f com.stretchplay.AdbServiceMain")
         }
         worker.shutdownNow()
         super.onDestroy()

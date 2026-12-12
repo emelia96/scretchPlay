@@ -3,6 +3,7 @@ package com.stretchplay
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.Matrix
 import android.os.Build
@@ -17,6 +18,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Toast
+import com.topjohnwu.superuser.ipc.RootService
 import rikka.shizuku.Shizuku
 import java.util.concurrent.Executors
 
@@ -33,6 +35,8 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
     private var vw = 0
     private var vh = 0
     private var dpi = 0
+    private var rate = 60
+    private var engine = "shizuku"
 
     @Volatile private var service: IBinder? = null
     @Volatile private var displayId = -1
@@ -71,11 +75,14 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
         vw = intent.getIntExtra(EXTRA_WIDTH, 1440)
         vh = intent.getIntExtra(EXTRA_HEIGHT, 1080)
         dpi = intent.getIntExtra(EXTRA_DPI, 320)
+        rate = intent.getIntExtra(EXTRA_RATE, 60)
+        engine = intent.getStringExtra(EXTRA_ENGINE) ?: "shizuku"
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
+        requestPanelRate()
 
         val view = SurfaceView(this)
         view.holder.setFixedSize(vw, vh)
@@ -88,9 +95,13 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
         hideBars()
 
         try {
-            Shizuku.bindUserService(args, conn)
+            if (engine == "root") {
+                RootService.bind(Intent(this, RootBackendService::class.java), conn)
+            } else {
+                Shizuku.bindUserService(args, conn)
+            }
         } catch (t: Throwable) {
-            fail("Shizuku is not available:\n$t")
+            fail("Engine is not available ($engine):\n$t")
         }
     }
 
@@ -125,7 +136,7 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
             starting = true
             worker.execute {
                 try {
-                    val id = Proto.createDisplay(b, surface, vw, vh, dpi)
+                    val id = Proto.createDisplay(b, surface, vw, vh, dpi, rate.toFloat())
                     displayId = id
                     Proto.launch(b, id, component)
                 } catch (t: Throwable) {
@@ -164,7 +175,9 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
     override fun onDestroy() {
         val b = service
         if (b != null) runCatching { Proto.release(b) }
-        runCatching { Shizuku.unbindUserService(args, conn, true) }
+        runCatching {
+            if (engine == "root") RootService.unbind(conn) else Shizuku.unbindUserService(args, conn, true)
+        }
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -178,6 +191,15 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
             .setCancelable(false)
             .setPositiveButton("Close") { _, _ -> finish() }
             .show()
+    }
+
+    /** Ask the real panel to run at the chosen refresh rate while this screen is shown. */
+    @Suppress("DEPRECATION")
+    private fun requestPanelRate() {
+        val modes = windowManager.defaultDisplay.supportedModes
+        val mode = modes.filter { kotlin.math.abs(it.refreshRate - rate) < 1f }
+            .maxByOrNull { it.physicalWidth * it.physicalHeight } ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = mode.modeId }
     }
 
     @Suppress("DEPRECATION")
@@ -203,5 +225,7 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
         const val EXTRA_WIDTH = "width"
         const val EXTRA_HEIGHT = "height"
         const val EXTRA_DPI = "dpi"
+        const val EXTRA_RATE = "rate"
+        const val EXTRA_ENGINE = "engine"
     }
 }

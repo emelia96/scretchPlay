@@ -348,30 +348,19 @@ class MainActivity : Activity() {
         }
         
         view.addView(TextView(this).apply { 
-            text = Lang.s("adb_pair_title"); setTextColor(Color.GRAY); setTypeface(typeface, Typeface.BOLD) 
+            text = "Masukkan Port Wireless Debugging (Port Utama).\nPastikan perangkat sudah pernah di-pair lewat PC/ADB."
+            setTextColor(Color.GRAY)
         })
-        
+
         val ipField = EditText(this).apply { 
             hint = Lang.s("adb_ip"); setText("127.0.0.1"); setTextColor(Color.BLACK) 
         }
-        val pairPort = EditText(this).apply { 
-            hint = Lang.s("adb_pair_port"); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(Color.BLACK) 
-        }
-        val pairCode = EditText(this).apply { 
-            hint = Lang.s("adb_code"); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(Color.BLACK) 
-        }
-        
-        view.addView(ipField)
-        view.addView(pairPort)
-        view.addView(pairCode)
-        
-        view.addView(TextView(this).apply { 
-            text = "\n" + Lang.s("adb_conn_title"); setTextColor(Color.GRAY); setTypeface(typeface, Typeface.BOLD) 
-        })
         
         val connPort = EditText(this).apply { 
             hint = Lang.s("adb_conn_port"); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(Color.BLACK) 
         }
+        
+        view.addView(ipField)
         view.addView(connPort)
 
         AlertDialog.Builder(this)
@@ -379,18 +368,11 @@ class MainActivity : Activity() {
             .setView(view)
             .setPositiveButton(Lang.s("adb_btn")) { _, _ ->
                 val ip = ipField.text.toString()
-                val pPort = pairPort.text.toString().toIntOrNull() ?: 0
-                val code = pairCode.text.toString()
                 val cPort = connPort.text.toString().toIntOrNull() ?: 0
 
                 Thread {
-                    var msg = ""
-                    if (pPort > 0 && code.isNotEmpty()) {
-                        val paired = AdbEngine.pair(ip, pPort, code)
-                        msg += if (paired) "Pair OK. " else "Pair Gagal. "
-                    }
                     val connected = if (cPort > 0) AdbEngine.connect(ip, cPort) else false
-                    msg += if (connected) "Connect OK!" else "Connect Gagal!"
+                    val msg = if (connected) "Connect OK!" else "Connect Gagal!"
 
                     runOnUiThread {
                         toast(msg)

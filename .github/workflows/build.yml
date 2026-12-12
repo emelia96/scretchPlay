@@ -20,7 +20,8 @@ jobs:
         with:
           gradle-version: ${{ steps.gv.outputs.version }}
       - name: Build APK
-        run: gradle assembleDebug --stacktrace
+        # Menambahkan opsi retry Gradle jika Maven Central masih ngambek
+        run: gradle assembleDebug --stacktrace -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=5000
       - uses: actions/upload-artifact@v4
         with:
           name: StretchPlay-apk

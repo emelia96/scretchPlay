@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -17,16 +18,16 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import com.topjohnwu.superuser.ipc.RootService
 import rikka.shizuku.Shizuku
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
-/**
- * Full-screen view. Its surface buffer has the virtual display size (e.g. 1440x1080),
- * while the view fills the whole screen, so the system stretches the picture.
- * Touches are scaled back to virtual display coordinates and injected there.
- */
 class StretchActivity : Activity(), SurfaceHolder.Callback {
 
     private val worker = Executors.newSingleThreadExecutor()
@@ -45,27 +46,25 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
     private var failed = false
     private var lastBack = 0L
 
+    private lateinit var crosshair: CrosshairView
+    private lateinit var hud: HudView
+    private lateinit var settingsPanel: LinearLayout
+    private var settingsOpen = false
+
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(packageName, StretchService::class.java.name))
-            .daemon(false)
-            .processNameSuffix("display")
-            .debuggable(BuildConfig.DEBUG)
-            .version(BuildConfig.VERSION_CODE)
+            .daemon(false).processNameSuffix("display")
+            .debuggable(BuildConfig.DEBUG).version(BuildConfig.VERSION_CODE)
     }
 
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            if (binder == null || !binder.pingBinder()) {
-                fail("Could not connect to the Shizuku service.")
-                return
-            }
-            service = binder
-            tryStart()
+            if (binder == null || !binder.pingBinder()) { fail("Could not connect to service."); return }
+            service = binder; tryStart()
         }
-
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
-            if (!isFinishing) fail("The Shizuku service stopped.")
+            if (!isFinishing) fail("Service stopped.")
         }
     }
 
@@ -84,25 +83,146 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
         }
         requestPanelRate()
 
-        val view = SurfaceView(this)
-        view.holder.setFixedSize(vw, vh)
-        view.holder.addCallback(this)
-        view.setOnTouchListener { v, ev ->
-            forward(ev, v.width, v.height)
-            true
+        val root = FrameLayout(this)
+
+        val surface = SurfaceView(this)
+        surface.holder.setFixedSize(vw, vh)
+        surface.holder.addCallback(this)
+        surface.setOnTouchListener { v, ev -> forward(ev, v.width, v.height); true }
+        root.addView(surface, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        crosshair = CrosshairView(this)
+        root.addView(crosshair, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        hud = HudView(this)
+        root.addView(hud, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        // Gear button to open settings
+        val gear = TextView(this).apply {
+            text = "⚙"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0x66000000)
+            setOnClickListener { toggleSettings() }
         }
-        setContentView(view)
+        root.addView(gear, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            marginEnd = dp(4)
+        })
+
+        settingsPanel = buildSettingsPanel()
+        settingsPanel.visibility = View.GONE
+        root.addView(settingsPanel, FrameLayout.LayoutParams(
+            dp(280), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            marginEnd = dp(58)
+        })
+
+        setContentView(root)
         hideBars()
 
         try {
-            if (engine == "root") {
-                RootService.bind(Intent(this, RootBackendService::class.java), conn)
-            } else {
-                Shizuku.bindUserService(args, conn)
-            }
-        } catch (t: Throwable) {
-            fail("Engine is not available ($engine):\n$t")
+            if (engine == "root") RootService.bind(Intent(this, RootBackendService::class.java), conn)
+            else Shizuku.bindUserService(args, conn)
+        } catch (t: Throwable) { fail("Engine error ($engine):\n$t") }
+    }
+
+    private fun buildSettingsPanel(): LinearLayout {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setBackgroundColor(0xDD0F1626.toInt())
         }
+        val title = TextView(this).apply {
+            text = Lang.s("crosshair")
+            setTextColor(0xFF00E5FF.toInt())
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        }
+        panel.addView(title)
+
+        panel.addView(slider("size", 5f, 200f, crosshair.size) {
+            crosshair.size = it; crosshair.invalidate()
+        })
+        panel.addView(slider("thickness", 1f, 20f, crosshair.thickness) {
+            crosshair.thickness = it; crosshair.invalidate()
+        })
+        panel.addView(slider("gap", 0f, 60f, crosshair.gap) {
+            crosshair.gap = it; crosshair.invalidate()
+        })
+        panel.addView(slider("alpha", 0f, 255f, crosshair.alpha.toFloat()) {
+            crosshair.alpha = it.roundToInt(); crosshair.invalidate()
+        })
+        panel.addView(slider("offset_x", -200f, 200f, crosshair.offsetX) {
+            crosshair.offsetX = it; crosshair.invalidate()
+        })
+        panel.addView(slider("offset_y", -200f, 200f, crosshair.offsetY) {
+            crosshair.offsetY = it; crosshair.invalidate()
+        })
+
+        val shapes = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        CrosshairView.Shape.values().forEach { s ->
+            val btn = TextView(this).apply {
+                text = s.name.take(2)
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setTextColor(0xFFE6EDF7.toInt())
+                setOnClickListener {
+                    crosshair.shape = s; crosshair.invalidate()
+                }
+            }
+            shapes.addView(btn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        panel.addView(shapes)
+
+        val close = TextView(this).apply {
+            text = Lang.s("close")
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setTextColor(0xFFFF2E88.toInt())
+            setOnClickListener { toggleSettings() }
+        }
+        panel.addView(close)
+        return panel
+    }
+
+    private fun slider(label: String, min: Float, max: Float, value: Float, onChange: (Float) -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val labelTv = TextView(this).apply {
+            text = "$label: ${value.roundToInt()}"
+            setTextColor(0xFF7B8BA6.toInt())
+            textSize = 11f
+        }
+        val bar = SeekBar(this).apply {
+            this.max = ((max - min) * 100).toInt()
+            progress = ((value - min) * 100).toInt().coerceIn(0, this.max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val v = min + p / 100f
+                    labelTv.text = "$label: ${v.roundToInt()}"
+                    onChange(v)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        row.addView(labelTv); row.addView(bar)
+        return row
+    }
+
+    private fun toggleSettings() {
+        settingsOpen = !settingsOpen
+        settingsPanel.visibility = if (settingsOpen) View.VISIBLE else View.GONE
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -113,15 +233,10 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) {
         holderReady = holder
         val b = service
-        if (displayId >= 0 && b != null) {
-            runCatching { Proto.setSurface(b, holder.surface) }
-        } else {
-            tryStart()
-        }
+        if (displayId >= 0 && b != null) runCatching { Proto.setSurface(b, holder.surface) }
+        else tryStart()
     }
-
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         holderReady = null
         val b = service
@@ -131,12 +246,12 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
     private fun tryStart() {
         runOnUiThread {
             val b = service ?: return@runOnUiThread
-            val surface = holderReady?.surface ?: return@runOnUiThread
+            val s = holderReady?.surface ?: return@runOnUiThread
             if (starting || displayId >= 0) return@runOnUiThread
             starting = true
             worker.execute {
                 try {
-                    val id = Proto.createDisplay(b, surface, vw, vh, dpi, rate.toFloat())
+                    val id = Proto.createDisplay(b, s, vw, vh, dpi, rate.toFloat())
                     displayId = id
                     Proto.launch(b, id, component)
                 } catch (t: Throwable) {
@@ -153,30 +268,22 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
         val e = MotionEvent.obtain(ev)
         scale.setScale(vw.toFloat() / w, vh.toFloat() / h)
         e.transform(scale)
-        try {
-            Proto.inject(b, e, id)
-        } catch (_: Throwable) {
-        } finally {
-            e.recycle()
-        }
+        try { Proto.inject(b, e, id) } catch (_: Throwable) {} finally { e.recycle() }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         val now = SystemClock.uptimeMillis()
-        if (now - lastBack < 2000) {
-            finish()
-        } else {
-            lastBack = now
-            Toast.makeText(this, "Press back again to exit", Toast.LENGTH_SHORT).show()
-        }
+        if (now - lastBack < 2000) finish()
+        else { lastBack = now; Toast.makeText(this, "Press back again to exit", Toast.LENGTH_SHORT).show() }
     }
 
     override fun onDestroy() {
         val b = service
         if (b != null) runCatching { Proto.release(b) }
         runCatching {
-            if (engine == "root") RootService.unbind(conn) else Shizuku.unbindUserService(args, conn, true)
+            if (engine == "root") RootService.unbind(conn)
+            else Shizuku.unbindUserService(args, conn, true)
         }
         worker.shutdownNow()
         super.onDestroy()
@@ -185,15 +292,10 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
     private fun fail(msg: String) {
         if (failed || isFinishing) return
         failed = true
-        AlertDialog.Builder(this)
-            .setTitle("StretchPlay")
-            .setMessage(msg)
-            .setCancelable(false)
-            .setPositiveButton("Close") { _, _ -> finish() }
-            .show()
+        AlertDialog.Builder(this).setTitle("StretchPlay").setMessage(msg)
+            .setCancelable(false).setPositiveButton("Close") { _, _ -> finish() }.show()
     }
 
-    /** Ask the real panel to run at the chosen refresh rate while this screen is shown. */
     @Suppress("DEPRECATION")
     private fun requestPanelRate() {
         val modes = windowManager.defaultDisplay.supportedModes
@@ -212,13 +314,13 @@ class StretchActivity : Activity(), SurfaceHolder.Callback {
             }
         } else {
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         }
     }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 
     companion object {
         const val EXTRA_COMPONENT = "component"

@@ -1,115 +1,136 @@
 package com.stretchplay
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
+import android.text.TextWatcher
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.BaseAdapter
-import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ListView
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import rikka.shizuku.Shizuku
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Home screen: Shizuku status, virtual display size, and the list of apps to launch. */
+/** Home screen: 01 display settings, 02 game selection, then DEPLOY. */
 class MainActivity : Activity() {
 
-    private class AppEntry(val label: String, val component: ComponentName, val icon: Drawable)
+    private class AppEntry(val label: String, val component: String, val icon: Drawable, val game: Boolean)
 
-    private lateinit var status: TextView
-    private lateinit var grantBtn: Button
-    private lateinit var widthIn: EditText
-    private lateinit var heightIn: EditText
-    private lateinit var dpiIn: EditText
-    private val apps = ArrayList<AppEntry>()
-    private val adapter = AppAdapter()
+    private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    private var shortSide = 1080
+    private var baseDpi = 440
+    private var rates = listOf(60)
+
+    private var ratio = "4:3"
+    private var quality = 1080 // 0 = native
+    private var rate = 60
+    private var selected: String? = null
+    private var gamesOnly = true
+    private var engine = "auto"
+    private var rootOk: Boolean? = null
+
+    private val allApps = ArrayList<AppEntry>()
+    private lateinit var statusPill: TextView
+    private lateinit var resultText: TextView
+    private lateinit var customRow: LinearLayout
+    private lateinit var customW: EditText
+    private lateinit var customH: EditText
+    private lateinit var appGrid: LinearLayout
+    private lateinit var gridNote: TextView
+    private lateinit var deployBtn: TextView
+    private val ratioChips = ArrayList<Pair<String, TextView>>()
+    private val qualityChips = ArrayList<Pair<Int, TextView>>()
+    private val rateChips = ArrayList<Pair<Int, TextView>>()
+    private val filterChips = ArrayList<Pair<Boolean, TextView>>()
+    private val engineChips = ArrayList<Pair<String, TextView>>()
 
     private val binderReceived = Shizuku.OnBinderReceivedListener { runOnUiThread { updateStatus() } }
     private val binderDead = Shizuku.OnBinderDeadListener { runOnUiThread { updateStatus() } }
-    private val permResult = Shizuku.OnRequestPermissionResultListener { _, _ ->
-        runOnUiThread { updateStatus() }
-    }
+    private val permResult = Shizuku.OnRequestPermissionResultListener { _, _ -> runOnUiThread { updateStatus() } }
 
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val disp = windowManager.defaultDisplay
         val m = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        windowManager.defaultDisplay.getRealMetrics(m)
-        val shortSide = min(m.widthPixels, m.heightPixels)
-        val h0 = min(1080, shortSide)
+        disp.getRealMetrics(m)
+        shortSide = min(m.widthPixels, m.heightPixels)
+        baseDpi = m.densityDpi
+        rates = disp.supportedModes.map { it.refreshRate.roundToInt() }.distinct().sorted().ifEmpty { listOf(60) }
 
+        ratio = prefs.getString("ratio", "4:3") ?: "4:3"
+        quality = prefs.getInt("quality", 1080)
+        rate = prefs.getInt("rate", rates.last()).let { if (it in rates) it else rates.last() }
+        selected = prefs.getString("app", null)
+        gamesOnly = prefs.getBoolean("gamesOnly", true)
+        engine = prefs.getString("engine", "auto") ?: "auto"
+
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(20), dp(18), dp(20))
+        }
+        buildHeader(content)
+        buildDisplaySection(content)
+        buildGameSection(content)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+        }
+        deployBtn = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 17f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            letterSpacing = 0.15f
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(18), dp(16), dp(18))
+            setOnClickListener { deploy() }
+        }
+        val bottom = LinearLayout(this).apply {
+            setPadding(dp(18), dp(10), dp(18), dp(16))
+            setBackgroundColor(BG)
+            addView(deployBtn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), 0)
+            setBackgroundColor(BG)
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(bottom)
         }
-        root.addView(TextView(this).apply {
-            text = "StretchPlay"
-            textSize = 24f
-            typeface = Typeface.DEFAULT_BOLD
-        })
-        root.addView(TextView(this).apply {
-            text = "Runs an app on a virtual display with the size below and stretches it to fill the screen. Requires Shizuku."
-            textSize = 13f
-        })
-        status = TextView(this).apply { setPadding(0, dp(10), 0, dp(4)) }
-        root.addView(status)
-        grantBtn = Button(this).apply {
-            text = "Grant Shizuku permission"
-            setOnClickListener { requestShizuku() }
-        }
-        root.addView(grantBtn)
-
-        widthIn = numberField(h0 * 4 / 3)
-        heightIn = numberField(h0)
-        dpiIn = numberField((m.densityDpi.toFloat() * h0 / shortSide).roundToInt())
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(labeled("Width (px)", widthIn), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        row.addView(labeled("Height (px)", heightIn), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        row.addView(labeled("DPI", dpiIn), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        root.addView(row)
-
-        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(Triple("4:3", 4, 3), Triple("16:10", 16, 10), Triple("16:9", 16, 9)).forEach { (name, rw, rh) ->
-            presets.addView(Button(this).apply {
-                text = name
-                setOnClickListener {
-                    val h = heightIn.text.toString().toIntOrNull() ?: return@setOnClickListener
-                    widthIn.setText((h * rw / rh).toString())
-                }
-            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        }
-        root.addView(presets)
-
-        root.addView(TextView(this).apply {
-            text = "Tap an app to launch it stretched (it will be restarted):"
-            setPadding(0, dp(10), 0, dp(4))
-        })
-        val list = ListView(this)
-        list.adapter = adapter
-        list.setOnItemClickListener { _, _, pos, _ -> launch(apps[pos]) }
-        root.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         setContentView(root)
+
+        refreshChips()
+        updateResult()
+        updateDeploy()
 
         Shizuku.addBinderReceivedListenerSticky(binderReceived)
         Shizuku.addBinderDeadListener(binderDead)
         Shizuku.addRequestPermissionResultListener(permResult)
         loadApps()
+        checkRoot(false)
     }
 
     override fun onResume() {
@@ -124,6 +145,238 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    // ---- sections ----
+
+    private fun buildHeader(parent: LinearLayout) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(TextView(this).apply {
+            text = "STRETCHPLAY"
+            textSize = 26f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            letterSpacing = 0.12f
+            setTextColor(ACCENT)
+            setShadowLayer(dp(10).toFloat(), 0f, 0f, ACCENT)
+        })
+        titles.addView(TextView(this).apply {
+            text = "VIRTUAL DISPLAY STRETCHER"
+            textSize = 11f
+            letterSpacing = 0.25f
+            typeface = Typeface.MONOSPACE
+            setTextColor(SUB)
+        })
+        row.addView(titles, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        statusPill = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setOnClickListener { checkRoot(true) }
+        }
+        row.addView(statusPill)
+        parent.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(22) })
+    }
+
+    private fun buildDisplaySection(parent: LinearLayout) {
+        val card = sectionCard(parent, "01", "DISPLAY")
+
+        card.addView(label("ASPECT RATIO"))
+        card.addView(chipRow(RATIOS.map { name ->
+            chip(name) { ratio = name; refreshChips(); updateResult() }.also { ratioChips.add(name to it) }
+        }))
+
+        card.addView(label("RESOLUTION"))
+        card.addView(chipRow(QUALITIES.map { q ->
+            chip(if (q == 0) "NATIVE" else "${q}P") { quality = q; refreshChips(); updateResult() }
+                .also { qualityChips.add(q to it) }
+        }))
+
+        customW = numberField(prefs.getInt("customW", 1440))
+        customH = numberField(prefs.getInt("customH", 1080))
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) = updateResult()
+        }
+        customW.addTextChangedListener(watcher)
+        customH.addTextChangedListener(watcher)
+        customRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+            addView(customW, LinearLayout.LayoutParams(0, dp(46), 1f))
+            addView(TextView(this@MainActivity).apply {
+                text = "×"
+                textSize = 18f
+                setTextColor(SUB)
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(32), WRAP_CONTENT))
+            addView(customH, LinearLayout.LayoutParams(0, dp(46), 1f))
+        }
+        card.addView(customRow)
+
+        card.addView(label("REFRESH RATE"))
+        card.addView(chipRow(rates.map { r ->
+            chip("${r}HZ") { rate = r; refreshChips() }.also { rateChips.add(r to it) }
+        }))
+
+        card.addView(label("ENGINE"))
+        card.addView(chipRow(listOf("auto", "root", "shizuku").map { e ->
+            chip(e.uppercase()) { engine = e; refreshChips(); updateStatus() }.also { engineChips.add(e to it) }
+        }))
+
+        resultText = TextView(this).apply {
+            textSize = 22f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(TEXT)
+            setPadding(0, dp(14), 0, dp(14))
+            background = rounded(withAlpha(ACCENT, 0x14), dp(12), withAlpha(ACCENT, 0x55))
+        }
+        card.addView(resultText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
+    }
+
+    private fun buildGameSection(parent: LinearLayout) {
+        val card = sectionCard(parent, "02", "SELECT GAME")
+        card.addView(chipRow(listOf(true, false).map { g ->
+            chip(if (g) "GAMES" else "ALL APPS") {
+                gamesOnly = g
+                refreshChips()
+                rebuildGrid()
+            }.also { filterChips.add(g to it) }
+        }))
+        gridNote = TextView(this).apply {
+            textSize = 12f
+            setTextColor(SUB)
+            setPadding(0, dp(10), 0, 0)
+            text = "Loading apps…"
+        }
+        card.addView(gridNote)
+        appGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(appGrid, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+    }
+
+    // ---- apps ----
+
+    private fun loadApps() {
+        Thread {
+            val pm = packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val result = pm.queryIntentActivities(intent, 0)
+                .filter { it.activityInfo.packageName != packageName }
+                .map {
+                    val ai = it.activityInfo.applicationInfo
+                    @Suppress("DEPRECATION")
+                    val game = ai.category == ApplicationInfo.CATEGORY_GAME ||
+                        (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+                    AppEntry(
+                        it.loadLabel(pm).toString(),
+                        it.activityInfo.packageName + "/" + it.activityInfo.name,
+                        it.loadIcon(pm),
+                        game,
+                    )
+                }
+                .sortedBy { it.label.lowercase() }
+            runOnUiThread {
+                allApps.clear()
+                allApps.addAll(result)
+                rebuildGrid()
+                updateDeploy()
+            }
+        }.start()
+    }
+
+    private fun rebuildGrid() {
+        appGrid.removeAllViews()
+        var list = if (gamesOnly) allApps.filter { it.game } else allApps
+        gridNote.text = when {
+            gamesOnly && list.isEmpty() && allApps.isNotEmpty() -> {
+                list = allApps
+                "No apps marked as games. Showing all apps."
+            }
+            else -> "${list.size} apps · tap to select"
+        }
+        list.chunked(COLUMNS).forEach { rowApps ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            rowApps.forEach { row.addView(appCell(it), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)) }
+            repeat(COLUMNS - rowApps.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+            appGrid.addView(row)
+        }
+    }
+
+    private fun appCell(app: AppEntry): View {
+        val isSel = app.component == selected
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(10), dp(4), dp(10))
+            background = if (isSel) rounded(withAlpha(ACCENT, 0x22), dp(14), ACCENT, dp(2))
+            else rounded(Color.TRANSPARENT, dp(14))
+            addView(ImageView(this@MainActivity).apply { setImageDrawable(app.icon) },
+                LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(TextView(this@MainActivity).apply {
+                text = app.label
+                textSize = 11f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setTextColor(if (isSel) ACCENT else TEXT)
+                setPadding(0, dp(6), 0, 0)
+            })
+            setOnClickListener {
+                selected = app.component
+                rebuildGrid()
+                updateDeploy()
+            }
+        }
+    }
+
+    // ---- state ----
+
+    private fun currentSize(): Pair<Int, Int>? {
+        if (ratio == "CUSTOM") {
+            val w = customW.text.toString().toIntOrNull() ?: return null
+            val h = customH.text.toString().toIntOrNull() ?: return null
+            return if (w in 200..4000 && h in 200..4000) w to h else null
+        }
+        val (rw, rh) = ratio.split(":").map { it.toInt() }
+        val h = if (quality == 0) shortSide else min(quality, shortSide)
+        val w = (h * rw / rh) / 2 * 2
+        return w to h
+    }
+
+    private fun refreshChips() {
+        ratioChips.forEach { (k, v) -> styleChip(v, k == ratio) }
+        qualityChips.forEach { (k, v) ->
+            styleChip(v, k == quality && ratio != "CUSTOM")
+            v.alpha = if (ratio == "CUSTOM") 0.35f else 1f
+        }
+        rateChips.forEach { (k, v) -> styleChip(v, k == rate) }
+        filterChips.forEach { (k, v) -> styleChip(v, k == gamesOnly) }
+        engineChips.forEach { (k, v) -> styleChip(v, k == engine) }
+        customRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
+    }
+
+    private fun updateResult() {
+        val size = currentSize()
+        resultText.text = if (size == null) "INVALID SIZE" else "${size.first} × ${size.second}"
+        resultText.setTextColor(if (size == null) DANGER else TEXT)
+    }
+
+    private fun updateDeploy() {
+        val app = allApps.firstOrNull { it.component == selected }
+        deployBtn.text = if (app == null) "SELECT A GAME" else "DEPLOY  ▸  ${app.label.uppercase()}"
+        deployBtn.maxLines = 1
+        deployBtn.ellipsize = TextUtils.TruncateAt.END
+        deployBtn.background = if (app == null) rounded(CARD, dp(16), STROKE)
+        else GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ACCENT_DARK, ACCENT2)).apply {
+            cornerRadius = dp(16).toFloat()
+        }
+        deployBtn.setTextColor(if (app == null) SUB else Color.WHITE)
+    }
+
     private fun shizukuReady(): Boolean = try {
         Shizuku.pingBinder() && !Shizuku.isPreV11() &&
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
@@ -131,28 +384,59 @@ class MainActivity : Activity() {
         false
     }
 
+    /** Which engine would be used right now: "root", "shizuku" or null. */
+    private fun resolveEngine(): String? = when (engine) {
+        "root" -> if (rootOk == true) "root" else null
+        "shizuku" -> if (shizukuReady()) "shizuku" else null
+        else -> if (rootOk == true) "root" else if (shizukuReady()) "shizuku" else null
+    }
+
+    /** Checks root (this shows the su prompt). If root is refused, optionally asks Shizuku for permission. */
+    private fun checkRoot(thenShizuku: Boolean) {
+        Thread {
+            val ok = try {
+                val p = ProcessBuilder("su", "-c", "id -u").redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().use { it.readText() }.trim()
+                p.waitFor()
+                out == "0"
+            } catch (t: Throwable) {
+                false
+            }
+            runOnUiThread {
+                rootOk = ok
+                updateStatus()
+                if (!ok && thenShizuku) requestShizuku()
+            }
+        }.start()
+    }
+
     private fun updateStatus() {
-        var needGrant = false
-        status.text = try {
-            when {
-                !Shizuku.pingBinder() -> "Shizuku is not running. Start it in the Shizuku app."
-                Shizuku.isPreV11() -> "Shizuku is too old. Please update it."
-                Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> {
-                    needGrant = true
-                    "Shizuku permission not granted."
+        val (txt, color) = try {
+            when (resolveEngine()) {
+                "root" -> "● ROOT" to OK
+                "shizuku" -> ("● SHIZUKU · " + if (Shizuku.getUid() == 0) "ROOT" else "ADB") to OK
+                else -> when {
+                    rootOk == null -> "● CHECKING…" to WARN
+                    engine == "root" -> "● NO ROOT · TAP" to DANGER
+                    Shizuku.pingBinder() && !Shizuku.isPreV11() &&
+                        Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> "● TAP TO GRANT" to WARN
+                    else -> "● NO ENGINE · TAP" to DANGER
                 }
-                else -> "Shizuku ready (" + (if (Shizuku.getUid() == 0) "root" else "adb") + " mode)."
             }
         } catch (t: Throwable) {
-            "Shizuku error: $t"
+            "● ERROR" to DANGER
         }
-        grantBtn.visibility = if (needGrant) View.VISIBLE else View.GONE
+        statusPill.text = txt
+        statusPill.setTextColor(color)
+        statusPill.background = rounded(withAlpha(color, 0x1F), dp(50), withAlpha(color, 0x88))
     }
 
     private fun requestShizuku() {
         try {
             if (!Shizuku.pingBinder()) {
-                toast("Start Shizuku first.")
+                toast("Root was not granted and Shizuku is not running.")
+            } else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                updateStatus()
             } else if (Shizuku.shouldShowRequestPermissionRationale()) {
                 toast("Permission was denied. Allow StretchPlay in the Shizuku app.")
             } else {
@@ -163,90 +447,151 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadApps() {
-        Thread {
-            val pm = packageManager
-            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val result = pm.queryIntentActivities(intent, 0)
-                .filter { it.activityInfo.packageName != packageName }
-                .map {
-                    AppEntry(
-                        it.loadLabel(pm).toString(),
-                        ComponentName(it.activityInfo.packageName, it.activityInfo.name),
-                        it.loadIcon(pm),
-                    )
-                }
-                .sortedBy { it.label.lowercase() }
-            runOnUiThread {
-                apps.clear()
-                apps.addAll(result)
-                adapter.notifyDataSetChanged()
-            }
-        }.start()
-    }
-
-    private fun launch(app: AppEntry) {
-        if (!shizukuReady()) {
-            toast("Shizuku is not ready.")
+    private fun deploy() {
+        val comp = selected
+        if (comp == null || allApps.none { it.component == comp }) {
+            toast("Select a game first.")
+            return
+        }
+        val use = resolveEngine()
+        if (use == null) {
+            toast("No engine ready. Tap the status badge to grant root or Shizuku.")
             updateStatus()
             return
         }
-        val w = widthIn.text.toString().toIntOrNull()
-        val h = heightIn.text.toString().toIntOrNull()
-        val d = dpiIn.text.toString().toIntOrNull()
-        if (w == null || h == null || d == null || w !in 200..4000 || h !in 200..4000 || d !in 72..1000) {
-            toast("Check width, height (200-4000) and DPI (72-1000).")
+        val size = currentSize() ?: run {
+            toast("Custom size must be 200–4000 px.")
             return
         }
+        val dpi = (baseDpi.toFloat() * size.second / shortSide).roundToInt().coerceIn(72, 1000)
+        prefs.edit()
+            .putString("ratio", ratio).putInt("quality", quality).putInt("rate", rate)
+            .putString("app", comp).putBoolean("gamesOnly", gamesOnly).putString("engine", engine)
+            .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
+            .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
+            .apply()
         startActivity(
             Intent(this, StretchActivity::class.java)
-                .putExtra(StretchActivity.EXTRA_COMPONENT, app.component.flattenToShortString())
-                .putExtra(StretchActivity.EXTRA_WIDTH, w)
-                .putExtra(StretchActivity.EXTRA_HEIGHT, h)
-                .putExtra(StretchActivity.EXTRA_DPI, d)
+                .putExtra(StretchActivity.EXTRA_COMPONENT, comp)
+                .putExtra(StretchActivity.EXTRA_WIDTH, size.first)
+                .putExtra(StretchActivity.EXTRA_HEIGHT, size.second)
+                .putExtra(StretchActivity.EXTRA_DPI, dpi)
+                .putExtra(StretchActivity.EXTRA_RATE, rate)
+                .putExtra(StretchActivity.EXTRA_ENGINE, use)
         )
     }
 
-    private inner class AppAdapter : BaseAdapter() {
-        override fun getCount() = apps.size
-        override fun getItem(position: Int): Any = apps[position]
-        override fun getItemId(position: Int) = position.toLong()
+    // ---- UI helpers ----
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val row = convertView as? LinearLayout ?: LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, dp(8))
-                addView(ImageView(this@MainActivity), LinearLayout.LayoutParams(dp(40), dp(40)))
-                addView(TextView(this@MainActivity).apply {
-                    textSize = 16f
-                    setPadding(dp(12), 0, 0, 0)
-                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            }
-            val app = apps[position]
-            (row.getChildAt(0) as ImageView).setImageDrawable(app.icon)
-            (row.getChildAt(1) as TextView).text = app.label
-            return row
+    private fun sectionCard(parent: LinearLayout, num: String, title: String): LinearLayout {
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
         }
+        head.addView(TextView(this).apply {
+            text = num
+            textSize = 13f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(BG)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = rounded(ACCENT, dp(6))
+        })
+        head.addView(TextView(this).apply {
+            text = title
+            textSize = 16f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            letterSpacing = 0.15f
+            setTextColor(TEXT)
+            setPadding(dp(10), 0, 0, 0)
+        })
+        parent.addView(head)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+            background = rounded(CARD, dp(18), STROKE)
+        }
+        parent.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(22) })
+        return card
+    }
+
+    private fun label(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 11f
+        letterSpacing = 0.2f
+        typeface = Typeface.MONOSPACE
+        setTextColor(SUB)
+        setPadding(0, dp(12), 0, dp(8))
+    }
+
+    private fun chipRow(chips: List<View>): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        chips.forEach {
+            row.addView(it)
+            row.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
+        }
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(row)
+        }
+    }
+
+    private fun chip(text: String, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        setPadding(dp(16), dp(9), dp(16), dp(9))
+        setOnClickListener { onClick() }
+    }
+
+    private fun styleChip(v: TextView, selected: Boolean) {
+        v.setTextColor(if (selected) ACCENT else SUB)
+        v.background = if (selected) rounded(withAlpha(ACCENT, 0x26), dp(10), ACCENT, dp(2))
+        else rounded(FIELD, dp(10), STROKE)
     }
 
     private fun numberField(value: Int) = EditText(this).apply {
         inputType = InputType.TYPE_CLASS_NUMBER
         setSingleLine()
         setText(value.toString())
+        gravity = Gravity.CENTER
+        textSize = 16f
+        typeface = Typeface.MONOSPACE
+        setTextColor(TEXT)
+        setPadding(dp(10), 0, dp(10), 0)
+        background = rounded(FIELD, dp(10), STROKE)
     }
 
-    private fun labeled(label: String, field: EditText) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(0, 0, dp(8), 0)
-        addView(TextView(this@MainActivity).apply {
-            text = label
-            textSize = 12f
-        })
-        addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-    }
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null, strokeWidth: Int = dp(1)) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+            if (stroke != null) setStroke(strokeWidth, stroke)
+        }
+
+    private fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha shl 24)
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+
+    companion object {
+        private const val COLUMNS = 4
+        private val RATIOS = listOf("4:3", "16:10", "16:9", "CUSTOM")
+        private val QUALITIES = listOf(540, 720, 900, 1080, 0)
+
+        private val BG = 0xFF070B14.toInt()
+        private val CARD = 0xFF0F1626.toInt()
+        private val FIELD = 0xFF0B1120.toInt()
+        private val STROKE = 0xFF1E2A42.toInt()
+        private val TEXT = 0xFFE6EDF7.toInt()
+        private val SUB = 0xFF7B8BA6.toInt()
+        private val ACCENT = 0xFF00E5FF.toInt()
+        private val ACCENT_DARK = 0xFF0091EA.toInt()
+        private val ACCENT2 = 0xFFFF2E88.toInt()
+        private val OK = 0xFF39FF88.toInt()
+        private val WARN = 0xFFFFC93C.toInt()
+        private val DANGER = 0xFFFF4D6A.toInt()
+    }
 }

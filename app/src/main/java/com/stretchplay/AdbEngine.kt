@@ -10,21 +10,13 @@ object AdbEngine {
 
     fun init() {
         if (crypto == null) {
+            // Generate key pair (diperlukan untuk autentikasi)
             crypto = AdbCrypto.generateAdbKeyPair(null)
         }
     }
 
-    fun pair(host: String, port: Int, code: String): Boolean {
-        return try {
-            val socket = Socket(host, port)
-            val paired = AdbCrypto.pair(socket, code, crypto)
-            socket.close()
-            paired
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
-    }
+    // Fungsi pair dihapus karena tidak didukung library ini
+    // Jika ingin pairing, gunakan library libadb-android (lihat catatan di bawah)
 
     fun connect(host: String, port: Int): Boolean {
         return try {

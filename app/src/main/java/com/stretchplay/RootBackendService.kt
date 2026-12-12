@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.IBinder
 import com.topjohnwu.superuser.ipc.RootService
 
-/** Root engine: libsu starts this service in a root process, no Shizuku needed. */
 class RootBackendService : RootService() {
     private var impl: StretchService? = null
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.stretchplay"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 3
+        versionName = "0.3"
     }
 
     buildFeatures {
@@ -32,4 +32,5 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
+    implementation("com.github.topjohnwu.libsu:service:6.0.0")
 }

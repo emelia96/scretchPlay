@@ -1,0 +1,174 @@
+package com.stretchplay
+
+import android.graphics.SurfaceTexture
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.os.SystemClock
+import android.view.Surface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.roundToInt
+
+/**
+ * The virtual display renders into a SurfaceTexture owned by this renderer.
+ * Every frame the game produces is drawn stretched over the whole screen, so frames can be
+ * counted exactly (accurate FPS) and the picture fills the display without black bars.
+ */
+class GameRenderer(
+    private val vw: Int,
+    private val vh: Int,
+    private val onSurface: (Surface) -> Unit,
+    private val onFirstFrame: () -> Unit,
+) : GLSurfaceView.Renderer, SurfaceTexture.OnFrameAvailableListener {
+
+    lateinit var glView: GLSurfaceView
+
+    /** Frames per second delivered by the game's virtual display. */
+    @Volatile var fps = 0
+
+    private var tex = 0
+    private var prog = 0
+    private var aPos = 0
+    private var aTex = 0
+    private var uMtx = 0
+    private var uSampler = 0
+    private var st: SurfaceTexture? = null
+    private var surface: Surface? = null
+    private val lock = Any()
+    private var pending = false
+    private var sawFrame = false
+    private val mtx = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+    private var frames = 0
+    private var lastT = 0L
+
+    private val quad = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+        put(floatArrayOf(-1f, -1f, 0f, 0f, 1f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, 1f, 1f, 1f, 1f))
+        position(0)
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        release()
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        prog = buildProgram()
+        aPos = GLES20.glGetAttribLocation(prog, "aPos")
+        aTex = GLES20.glGetAttribLocation(prog, "aTex")
+        uMtx = GLES20.glGetUniformLocation(prog, "uMtx")
+        uSampler = GLES20.glGetUniformLocation(prog, "sTex")
+        val t = IntArray(1)
+        GLES20.glGenTextures(1, t, 0)
+        tex = t[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        val s = SurfaceTexture(tex)
+        s.setDefaultBufferSize(vw, vh)
+        s.setOnFrameAvailableListener(this)
+        st = s
+        val sf = Surface(s)
+        surface = sf
+        sawFrame = false
+        synchronized(lock) { pending = false }
+        onSurface(sf)
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        GLES20.glViewport(0, 0, width, height)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        var updated = false
+        synchronized(lock) {
+            if (pending) {
+                st?.updateTexImage()
+                st?.getTransformMatrix(mtx)
+                pending = false
+                frames++
+                updated = true
+            }
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (lastT == 0L) lastT = now
+        if (now - lastT >= 1000) {
+            fps = (frames * 1000f / (now - lastT)).roundToInt()
+            frames = 0
+            lastT = now
+        }
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        if (!sawFrame && !updated) return
+
+        GLES20.glUseProgram(prog)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
+        GLES20.glUniform1i(uSampler, 0)
+        GLES20.glUniformMatrix4fv(uMtx, 1, false, mtx, 0)
+        quad.position(0)
+        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quad)
+        GLES20.glEnableVertexAttribArray(aPos)
+        quad.position(2)
+        GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 16, quad)
+        GLES20.glEnableVertexAttribArray(aTex)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+        if (updated && !sawFrame) {
+            sawFrame = true
+            onFirstFrame()
+        }
+    }
+
+    override fun onFrameAvailable(s: SurfaceTexture?) {
+        synchronized(lock) { pending = true }
+        glView.requestRender()
+    }
+
+    fun release() {
+        runCatching { surface?.release() }
+        runCatching { st?.release() }
+        surface = null
+        st = null
+    }
+
+    private fun buildProgram(): Int {
+        val vs = compile(GLES20.GL_VERTEX_SHADER, VS)
+        val fs = compile(GLES20.GL_FRAGMENT_SHADER, FS)
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, vs)
+        GLES20.glAttachShader(p, fs)
+        GLES20.glLinkProgram(p)
+        return p
+    }
+
+    private fun compile(type: Int, src: String): Int {
+        val s = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(s, src)
+        GLES20.glCompileShader(s)
+        return s
+    }
+
+    companion object {
+        private const val VS = """
+            attribute vec4 aPos;
+            attribute vec2 aTex;
+            uniform mat4 uMtx;
+            varying vec2 vTex;
+            void main() {
+                gl_Position = aPos;
+                vTex = (uMtx * vec4(aTex, 0.0, 1.0)).xy;
+            }
+        """
+        private const val FS = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vTex;
+            uniform samplerExternalOES sTex;
+            void main() {
+                gl_FragColor = texture2D(sTex, vTex);
+            }
+        """
+    }
+}

@@ -14,21 +14,6 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.IBinder
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
-import sun.security.x509.AlgorithmId
-import sun.security.x509.CertificateAlgorithmId
-import sun.security.x509.CertificateExtensions
-import sun.security.x509.CertificateIssuerName
-import sun.security.x509.CertificateSerialNumber
-import sun.security.x509.CertificateSubjectName
-import sun.security.x509.CertificateValidity
-import sun.security.x509.CertificateVersion
-import sun.security.x509.CertificateX509Key
-import sun.security.x509.KeyIdentifier
-import sun.security.x509.PrivateKeyUsageExtension
-import sun.security.x509.SubjectKeyIdentifierExtension
-import sun.security.x509.X500Name
-import sun.security.x509.X509CertImpl
-import sun.security.x509.X509CertInfo
 import java.io.ByteArrayInputStream
 import java.io.Closeable
 import java.io.File
@@ -39,8 +24,13 @@ import java.security.SecureRandom
 import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
+import java.security.PrivateKey as PrivKey
+import java.security.PublicKey
+import java.security.Signature
+import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Random
+import java.util.Locale
+import java.util.TimeZone
 
 /** ADB client built into the app: keys are generated once and kept in the app's files. */
 class StretchAdbManager private constructor(ctx: Context) : AbsAdbConnectionManager() {
@@ -69,28 +59,11 @@ class StretchAdbManager private constructor(ctx: Context) : AbsAdbConnectionMana
             val pub = pair.public
             val priv = pair.private
             k = priv
-            val algo = "SHA512withRSA"
-            val notBefore = Date()
-            val notAfter = Date(System.currentTimeMillis() + 10L * 365 * 24 * 3600 * 1000)
-            val ext = CertificateExtensions()
-            ext.set("SubjectKeyIdentifier", SubjectKeyIdentifierExtension(KeyIdentifier(pub).identifier))
-            val name = X500Name("CN=StretchPlay")
-            ext.set("PrivateKeyUsage", PrivateKeyUsageExtension(notBefore, notAfter))
-            val info = X509CertInfo()
-            info.set("version", CertificateVersion(2))
-            info.set("serialNumber", CertificateSerialNumber(Random().nextInt() and Int.MAX_VALUE))
-            info.set("algorithmID", CertificateAlgorithmId(AlgorithmId.get(algo)))
-            info.set("subject", CertificateSubjectName(name))
-            info.set("key", CertificateX509Key(pub))
-            info.set("validity", CertificateValidity(notBefore, notAfter))
-            info.set("issuer", CertificateIssuerName(name))
-            info.set("extensions", ext)
-            val impl = X509CertImpl(info)
-            impl.sign(priv, algo)
-            c = impl
+            val certificate = buildCertificate(pub, priv)
+            c = certificate
             runCatching {
                 keyFile.writeBytes(priv.encoded)
-                certFile.writeBytes(impl.encoded)
+                certFile.writeBytes(certificate.encoded)
             }
         }
         privKey = k!!
@@ -109,6 +82,57 @@ class StretchAdbManager private constructor(ctx: Context) : AbsAdbConnectionMana
 
         fun connectedNow(): Boolean = try { inst?.isConnected == true } catch (_: Throwable) { false }
     }
+}
+
+/** Minimal DER encoder, enough to build a self-signed X.509 certificate without extra libraries. */
+private object Der {
+    private fun len(n: Int): ByteArray = when {
+        n < 128 -> byteArrayOf(n.toByte())
+        n < 256 -> byteArrayOf(0x81.toByte(), n.toByte())
+        else -> byteArrayOf(0x82.toByte(), (n shr 8).toByte(), n.toByte())
+    }
+
+    fun tlv(tag: Int, body: ByteArray): ByteArray = byteArrayOf(tag.toByte()) + len(body.size) + body
+    fun seq(vararg parts: ByteArray): ByteArray = tlv(0x30, parts.fold(ByteArray(0)) { a, b -> a + b })
+    fun set(vararg parts: ByteArray): ByteArray = tlv(0x31, parts.fold(ByteArray(0)) { a, b -> a + b })
+    fun int(v: ByteArray): ByteArray = tlv(0x02, v)
+    fun oid(v: ByteArray): ByteArray = tlv(0x06, v)
+    fun utf8(s: String): ByteArray = tlv(0x0C, s.toByteArray())
+    fun bitString(b: ByteArray): ByteArray = tlv(0x03, byteArrayOf(0) + b)
+    fun utcTime(d: Date): ByteArray {
+        val f = SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        return tlv(0x17, f.format(d).toByteArray())
+    }
+}
+
+/** Self-signed certificate (SHA256withRSA, valid 10 years) for the ADB TLS handshake. */
+private fun buildCertificate(pub: PublicKey, priv: PrivKey): Certificate {
+    val sha256Rsa = Der.seq(
+        Der.oid(byteArrayOf(0x2A, 0x86.toByte(), 0x48, 0x86.toByte(), 0xF7.toByte(), 0x0D, 0x01, 0x01, 0x0B)),
+        byteArrayOf(0x05, 0x00),
+    )
+    val name = Der.seq(Der.set(Der.seq(Der.oid(byteArrayOf(0x55, 0x04, 0x03)), Der.utf8("StretchPlay"))))
+    val now = Date()
+    val end = Date(now.time + 10L * 365 * 24 * 3600 * 1000)
+    val serial = ByteArray(8)
+    SecureRandom().nextBytes(serial)
+    serial[0] = (serial[0].toInt() and 0x7F).toByte()
+    if (serial[0].toInt() == 0) serial[0] = 1
+    val tbs = Der.seq(
+        Der.tlv(0xA0, Der.int(byteArrayOf(2))), // version 3
+        Der.int(serial),
+        sha256Rsa,
+        name,
+        Der.seq(Der.utcTime(now), Der.utcTime(end)),
+        name,
+        pub.encoded, // SubjectPublicKeyInfo
+    )
+    val signer = Signature.getInstance("SHA256withRSA")
+    signer.initSign(priv)
+    signer.update(tbs)
+    val sig = signer.sign()
+    val der = Der.seq(tbs, sha256Rsa, Der.bitString(sig))
+    return CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(der))
 }
 
 /** Starts the service through the built-in ADB connection. */

@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -729,37 +731,91 @@ class MainActivity : Activity() {
     }
 
     private fun showLicenseDialog(comp: String, size: Pair<Int, Int>) {
+        val savedKey = prefs.getString("license_key", "") ?: ""
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+            background = shape(C.CARD, 18, C.STROKE)
+        }
+        panel.addView(TextView(this).apply {
+            text = "STRETCHPLAY  /  LICENSE"
+            textSize = 11f
+            letterSpacing = 0.16f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(C.ACCENT)
+        })
+        panel.addView(TextView(this).apply {
+            text = if (L.lang == "id") "Aktifkan perangkat Anda" else "Activate this device"
+            textSize = 21f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            setTextColor(C.TEXT)
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        panel.addView(TextView(this).apply {
+            text = if (L.lang == "id")
+                "Masukkan key yang terikat ke Device ID perangkat ini. Belum punya key? Kirim permintaan ke admin."
+            else
+                "Enter a key bound to this device ID. Don't have one yet? Send a request to the admin."
+            textSize = 12f
+            setTextColor(C.SUB)
+            setLineSpacing(0f, 1.1f)
+            setPadding(0, 0, 0, dp(14))
+        })
         val input = EditText(this).apply {
             hint = "DS-XXXX-XXXX-XXXX"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             setSingleLine(true)
-            setText(prefs.getString("license_key", "") ?: "")
+            setText(savedKey)
             setSelection(text.length)
+            textSize = 15f
+            typeface = Typeface.MONOSPACE
+            setTextColor(C.TEXT)
+            setHintTextColor(C.SUB)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = shape(C.FIELD, 12, C.STROKE)
         }
+        panel.addView(input, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val copyButton = W.cutButton(
+            this,
+            if (L.lang == "id") "COPY KEY" else "COPY KEY",
+            withAlpha(C.ACCENT2, 0x22), C.ACCENT2, C.ACCENT2
+        ) {
+            val value = input.text.toString().trim().ifBlank { savedKey }
+            if (value.isBlank()) toast(if (L.lang == "id") "Belum ada key untuk disalin" else "No key to copy")
+            else copyLicenseKey(value)
+        }
+        panel.addView(copyButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(10)
+        })
+        val requestButton = W.cutButton(
+            this,
+            if (L.lang == "id") "＋  REQUEST LICENSE KEY" else "＋  REQUEST LICENSE KEY",
+            withAlpha(C.ACCENT, 0x24), C.ACCENT, C.ACCENT
+        ) {
+            // Keep the dialog open until the user explicitly submits the request.
+            submitLicenseRequest()
+        }
+        panel.addView(requestButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(if (L.lang == "id") "Aktivasi Lisensi" else "License Activation")
-            .setMessage(if (L.lang == "id") "Masukkan License Key untuk melanjutkan Deploy." else "Enter your License Key to continue Deploy.")
-            .setView(input)
+            .setTitle(if (L.lang == "id") "Lisensi StretchPlay" else "StretchPlay License")
+            .setView(panel)
             .setNegativeButton(L.t("close"), null)
-            .setNeutralButton(if (L.lang == "id") "REQUEST KEY" else "REQUEST KEY", null)
             .setPositiveButton(if (L.lang == "id") "VERIFIKASI" else "VERIFY", null)
             .create()
 
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                dialog.dismiss()
-                submitLicenseRequest()
-            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val key = input.text.toString().trim()
                 if (key.isEmpty()) {
                     input.error = if (L.lang == "id") "License Key wajib diisi" else "License Key is required"
                     return@setOnClickListener
                 }
-                dialog.dismiss()
                 activateLicense(key) { ok, message ->
                     if (ok) {
                         prefs.edit().putString("license_key", key).apply()
+                        dialog.dismiss()
                         launchStretch(comp, size)
                     } else {
                         toast(message)
@@ -768,6 +824,12 @@ class MainActivity : Activity() {
             }
         }
         dialog.show()
+    }
+
+    private fun copyLicenseKey(value: String) {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("StretchPlay License Key", value))
+        toast(if (L.lang == "id") "License Key disalin" else "License Key copied")
     }
 
     private fun licenseDeviceId(): String {

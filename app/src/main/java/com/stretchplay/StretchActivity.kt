@@ -499,6 +499,7 @@ class StretchActivity : Activity() {
     }
 
     /** Long-press the quick button bar, then drag it independently; its position is saved. */
+    /** Long-press either quick button, then drag the whole bar independently. */
     private fun setupQuickBarDrag() {
         var dragging = false
         var moved = false
@@ -511,47 +512,56 @@ class StretchActivity : Activity() {
             bar.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             bar.alpha = 0.7f
         }
-        bar.setOnTouchListener { v, ev ->
+        val touch = View.OnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragging = false
                     moved = false
-                    offX = ev.rawX - v.left
-                    offY = ev.rawY - v.top
+                    offX = ev.rawX - bar.left
+                    offY = ev.rawY - bar.top
                     startX = ev.rawX
                     startY = ev.rawY
                     ui.postDelayed(arm, 400)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (dragging) {
-                        val maxX = (rootView.width - v.width).coerceAtLeast(0)
-                        val maxY = (rootView.height - v.height).coerceAtLeast(0)
+                        val maxX = (rootView.width - bar.width).coerceAtLeast(0)
+                        val maxY = (rootView.height - bar.height).coerceAtLeast(0)
                         val x = (ev.rawX - offX).toInt().coerceIn(0, maxX)
                         val y = (ev.rawY - offY).toInt().coerceIn(0, maxY)
-                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        val lp = bar.layoutParams as FrameLayout.LayoutParams
                         lp.gravity = Gravity.TOP or Gravity.START
                         lp.setMargins(x, y, 0, 0)
-                        v.layoutParams = lp
+                        bar.layoutParams = lp
                         moved = true
                     } else if (abs(ev.rawX - startX) > dp(10) || abs(ev.rawY - startY) > dp(10)) {
                         ui.removeCallbacks(arm)
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     ui.removeCallbacks(arm)
                     if (dragging && moved) {
-                        val lp = v.layoutParams as FrameLayout.LayoutParams
-                        val maxX = (rootView.width - v.width).coerceAtLeast(0)
-                        val maxY = (rootView.height - v.height).coerceAtLeast(0)
+                        val lp = bar.layoutParams as FrameLayout.LayoutParams
+                        val maxX = (rootView.width - bar.width).coerceAtLeast(0)
+                        val maxY = (rootView.height - bar.height).coerceAtLeast(0)
                         prefs.set(K.QUICK_X_RATIO, positionRatio(lp.leftMargin, maxX))
                         prefs.set(K.QUICK_Y_RATIO, positionRatio(lp.topMargin, maxY))
+                    } else if (!dragging) {
+                        v.performClick()
                     }
                     dragging = false
-                    v.alpha = 1f
+                    bar.alpha = 1f
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(arm)
+                    dragging = false
+                    bar.alpha = 1f
                 }
             }
             true
         }
+        crossBtn.setOnTouchListener(touch)
+        hudBtn.setOnTouchListener(touch)
     }
 
     private fun buildPanel(root: FrameLayout) {

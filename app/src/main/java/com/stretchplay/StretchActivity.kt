@@ -183,6 +183,7 @@ class StretchActivity : Activity() {
         root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
         root.addView(gear, FrameLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
         setupGearDrag()
+        setupQuickBarDrag()
 
         loading = buildLoading()
         root.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -341,7 +342,21 @@ class StretchActivity : Activity() {
         // Re-apply the updated params so the independently positioned gear is laid out.
         gear.layoutParams = glp
         gear.requestLayout()
-        (bar.layoutParams as FrameLayout.LayoutParams).gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+        val qxRatio = prefs.int(K.QUICK_X_RATIO, -1)
+        val qyRatio = prefs.int(K.QUICK_Y_RATIO, -1)
+        val qlp = bar.layoutParams as FrameLayout.LayoutParams
+        if (qxRatio >= 0 && qyRatio >= 0 && rootView.width > 0 && rootView.height > 0) {
+            val maxX = (rootView.width - bar.width).coerceAtLeast(0)
+            val maxY = (rootView.height - bar.height).coerceAtLeast(0)
+            val x = (qxRatio.coerceIn(0, 10000) * maxX / 10000f).toInt()
+            val y = (qyRatio.coerceIn(0, 10000) * maxY / 10000f).toInt()
+            qlp.gravity = Gravity.TOP or Gravity.START
+            qlp.setMargins(x, y, 0, 0)
+        } else {
+            qlp.gravity = Gravity.TOP or Gravity.START
+            qlp.setMargins(dp(12), dp(12), 0, 0)
+        }
+        bar.layoutParams = qlp
         val quick = if (prefs.bool(K.QUICK, true)) View.VISIBLE else View.GONE
         crossBtn.visibility = quick
         hudBtn.visibility = quick
@@ -477,6 +492,62 @@ class StretchActivity : Activity() {
                     ui.removeCallbacks(arm)
                     dragging = false
                     v.alpha = if (panel.visibility == View.VISIBLE) 1f else 0.45f
+                }
+            }
+            true
+        }
+    }
+
+    /** Long-press the quick button bar, then drag it independently; its position is saved. */
+    private fun setupQuickBarDrag() {
+        var dragging = false
+        var moved = false
+        var offX = 0f
+        var offY = 0f
+        var startX = 0f
+        var startY = 0f
+        val arm = Runnable {
+            dragging = true
+            bar.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            bar.alpha = 0.7f
+        }
+        bar.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragging = false
+                    moved = false
+                    offX = ev.rawX - v.left
+                    offY = ev.rawY - v.top
+                    startX = ev.rawX
+                    startY = ev.rawY
+                    ui.postDelayed(arm, 400)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        val maxX = (rootView.width - v.width).coerceAtLeast(0)
+                        val maxY = (rootView.height - v.height).coerceAtLeast(0)
+                        val x = (ev.rawX - offX).toInt().coerceIn(0, maxX)
+                        val y = (ev.rawY - offY).toInt().coerceIn(0, maxY)
+                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        lp.gravity = Gravity.TOP or Gravity.START
+                        lp.setMargins(x, y, 0, 0)
+                        v.layoutParams = lp
+                        moved = true
+                    } else if (abs(ev.rawX - startX) > dp(10) || abs(ev.rawY - startY) > dp(10)) {
+                        ui.removeCallbacks(arm)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(arm)
+                    if (dragging && moved) {
+                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        val maxX = (rootView.width - v.width).coerceAtLeast(0)
+                        val maxY = (rootView.height - v.height).coerceAtLeast(0)
+                        prefs.set(K.QUICK_X_RATIO, positionRatio(lp.leftMargin, maxX))
+                        prefs.set(K.QUICK_Y_RATIO, positionRatio(lp.topMargin, maxY))
+                    }
+                    dragging = false
+                    v.alpha = 1f
                 }
             }
             true

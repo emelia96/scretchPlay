@@ -34,7 +34,7 @@
             android:name=".StretchActivity"
             android:exported="false"
             android:launchMode="singleTask"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="fullSensor"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 

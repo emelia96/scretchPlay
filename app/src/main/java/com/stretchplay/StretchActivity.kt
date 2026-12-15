@@ -303,6 +303,9 @@ class StretchActivity : Activity() {
             glp.gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
             glp.setMargins(dp(12), dp(12), dp(12), dp(12))
         }
+        // Re-apply the updated params so the independently positioned gear is laid out.
+        gear.layoutParams = glp
+        gear.requestLayout()
         (bar.layoutParams as FrameLayout.LayoutParams).gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
         val quick = if (prefs.bool(K.QUICK, true)) View.VISIBLE else View.GONE
         crossBtn.visibility = quick

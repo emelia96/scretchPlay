@@ -155,13 +155,13 @@ object L {
         "svc_fail" to ("Could not start the %s engine:\n%s" to "Tidak bisa memulai mesin %s:\n%s"),
         "footer_dev" to ("DEV D" to "DEV D"),
         "footer_about" to (
-            "StretchPlay runs any app or game on a virtual display with the ratio and resolution you choose (for example 4:3), then stretches it to fill your screen. Touches are converted automatically so aiming stays accurate. Includes a crosshair overlay and a live system HUD. Works with root, built-in ADB or Shizuku." to
-                "StretchPlay menjalankan aplikasi atau game di layar virtual dengan rasio dan resolusi pilihanmu (misalnya 4:3), lalu menariknya memenuhi layar. Sentuhan dikonversi otomatis agar bidikan tetap akurat. Dilengkapi crosshair dan HUD info sistem. Bekerja dengan root, ADB bawaan, atau Shizuku."
+            "StretchPlay runs any app or game with the ratio and resolution you choose (for example 4:3), then stretches it to fill your screen. Touches are converted automatically so aiming stays accurate. Includes a crosshair overlay and a live system HUD. Works with root, built-in ADB or Shizuku." to
+                "StretchPlay menjalankan aplikasi atau game dengan rasio dan resolusi pilihanmu (misalnya 4:3), lalu menyesuaikannya agar memenuhi layar. Sentuhan dikonversi otomatis agar bidikan tetap akurat. Dilengkapi crosshair dan HUD info sistem. Bekerja dengan root, ADB bawaan, atau Shizuku."
             ),
         "footer_contact" to ("CONTACT & SUGGESTIONS" to "KONTAK & SARAN"),
         "footer_risk" to (
-            "Use at your own risk. Online games may detect virtual displays or overlays and could restrict accounts. Some games forbid crosshair overlays." to
-                "Pakai dengan risiko sendiri. Game online bisa mendeteksi layar virtual atau overlay dan dapat membatasi akun. Sebagian game melarang overlay crosshair."
+            "Use at your own risk. Online games may detect overlays and could restrict accounts. Some games forbid crosshair overlays." to
+                "Pakai dengan risiko sendiri. Game online bisa mendeteksi overlay dan dapat membatasi akun. Sebagian game melarang overlay crosshair."
             ),
     )
 }

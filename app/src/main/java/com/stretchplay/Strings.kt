@@ -150,7 +150,6 @@ object L {
         "exit_game" to ("EXIT GAME" to "KELUAR GAME"),
         "back_again" to ("Press back again to exit" to "Tekan back sekali lagi untuk keluar"),
         "deploying" to ("DEPLOYING…" to "MENJALANKAN…"),
-        "deploying_hint" to ("Starting the virtual display" to "Memulai layar virtual"),
         "start_fail" to ("Failed to start:\n%s" to "Gagal memulai:\n%s"),
         "svc_stopped" to ("The service stopped." to "Layanan berhenti."),
         "svc_fail" to ("Could not start the %s engine:\n%s" to "Tidak bisa memulai mesin %s:\n%s"),

@@ -384,7 +384,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(12), 0, 0)
         })
         card.addView(TextView(this).apply {
-            text = "StretchPlay v1.0"
+            text = "StretchPlay v${BuildConfig.VERSION_NAME}"
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setTextColor(C.SUB)
@@ -732,35 +732,95 @@ class MainActivity : Activity() {
 
     private fun showLicenseDialog(comp: String, size: Pair<Int, Int>) {
         val savedKey = prefs.getString("license_key", "") ?: ""
+        val deviceId = licenseDeviceId()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(8))
-            background = shape(C.CARD, 18, C.STROKE)
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+            background = shape(C.CARD, 20, C.STROKE)
         }
-        panel.addView(TextView(this).apply {
-            text = "STRETCHPLAY  /  LICENSE"
-            textSize = 11f
-            letterSpacing = 0.16f
+
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brandRow.addView(TextView(this).apply {
+            text = "STRETCHPLAY"
+            textSize = 12f
+            letterSpacing = 0.18f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             setTextColor(C.ACCENT)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        brandRow.addView(TextView(this).apply {
+            text = if (L.lang == "id") "LISENSI PERANGKAT" else "DEVICE LICENSE"
+            textSize = 9f
+            letterSpacing = 0.08f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(C.ACCENT2)
+            setPadding(dp(9), dp(6), dp(9), dp(6))
+            background = shape(withAlpha(C.ACCENT2, 0x20), 8)
         })
+        panel.addView(brandRow)
+
         panel.addView(TextView(this).apply {
             text = if (L.lang == "id") "Aktifkan perangkat Anda" else "Activate this device"
-            textSize = 21f
+            textSize = 23f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             setTextColor(C.TEXT)
-            setPadding(0, dp(8), 0, dp(3))
+            setPadding(0, dp(13), 0, dp(4))
         })
         panel.addView(TextView(this).apply {
             text = if (L.lang == "id")
-                "Masukkan key yang terikat ke Device ID perangkat ini. Belum punya key? Kirim permintaan ke admin."
+                "Gunakan License Key yang terikat khusus untuk perangkat ini. Belum punya key? Kirim permintaan ke admin."
             else
-                "Enter a key bound to this device ID. Don't have one yet? Send a request to the admin."
+                "Use a License Key bound specifically to this device. Don't have one yet? Send a request to the admin."
             textSize = 12f
             setTextColor(C.SUB)
-            setLineSpacing(0f, 1.1f)
+            setLineSpacing(0f, 1.12f)
             setPadding(0, 0, 0, dp(14))
         })
+
+        val deviceCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = shape(C.FIELD, 12, C.STROKE)
+        }
+        deviceCard.addView(TextView(this).apply {
+            text = "DEVICE ID"
+            textSize = 9f
+            letterSpacing = 0.12f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(C.SUB)
+        })
+        val deviceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        deviceRow.addView(TextView(this).apply {
+            text = deviceId
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(C.TEXT)
+            maxLines = 2
+            setPadding(0, dp(5), dp(8), 0)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        deviceRow.addView(W.cutButton(this, if (L.lang == "id") "SALIN ID" else "COPY ID",
+            withAlpha(C.ACCENT2, 0x22), C.ACCENT2, C.ACCENT2) {
+            copyDeviceId(deviceId)
+        })
+        deviceCard.addView(deviceRow)
+        panel.addView(deviceCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            bottomMargin = dp(14)
+        })
+
+        val inputLabel = TextView(this).apply {
+            text = if (L.lang == "id") "LICENSE KEY" else "LICENSE KEY"
+            textSize = 10f
+            letterSpacing = 0.12f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(C.SUB)
+            setPadding(0, 0, 0, dp(7))
+        }
+        panel.addView(inputLabel)
         val input = EditText(this).apply {
             hint = "DS-XXXX-XXXX-XXXX"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
@@ -771,33 +831,29 @@ class MainActivity : Activity() {
             typeface = Typeface.MONOSPACE
             setTextColor(C.TEXT)
             setHintTextColor(C.SUB)
-            setPadding(dp(14), dp(13), dp(14), dp(13))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
             background = shape(C.FIELD, 12, C.STROKE)
         }
         panel.addView(input, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        val copyButton = W.cutButton(
-            this,
+
+        panel.addView(W.cutButton(this,
             if (L.lang == "id") "COPY KEY" else "COPY KEY",
-            withAlpha(C.ACCENT2, 0x22), C.ACCENT2, C.ACCENT2
-        ) {
+            withAlpha(C.ACCENT2, 0x22), C.ACCENT2, C.ACCENT2) {
             val value = input.text.toString().trim().ifBlank { savedKey }
             if (value.isBlank()) toast(if (L.lang == "id") "Belum ada key untuk disalin" else "No key to copy")
             else copyLicenseKey(value)
-        }
-        panel.addView(copyButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(10)
         })
-        val requestButton = W.cutButton(
-            this,
+
+        panel.addView(W.cutButton(this,
             if (L.lang == "id") "＋  REQUEST LICENSE KEY" else "＋  REQUEST LICENSE KEY",
-            withAlpha(C.ACCENT, 0x24), C.ACCENT, C.ACCENT
-        ) {
-            // Keep the dialog open until the user explicitly submits the request.
+            withAlpha(C.ACCENT, 0x24), C.ACCENT, C.ACCENT) {
             submitLicenseRequest()
-        }
-        panel.addView(requestButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(8)
         })
+
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(if (L.lang == "id") "Lisensi StretchPlay" else "StretchPlay License")
             .setView(panel)
@@ -830,6 +886,12 @@ class MainActivity : Activity() {
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("StretchPlay License Key", value))
         toast(if (L.lang == "id") "License Key disalin" else "License Key copied")
+    }
+
+    private fun copyDeviceId(value: String) {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("StretchPlay Device ID", value))
+        toast(if (L.lang == "id") "Device ID disalin" else "Device ID copied")
     }
 
     private fun licenseDeviceId(): String {

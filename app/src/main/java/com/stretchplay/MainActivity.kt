@@ -32,6 +32,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
 import rikka.shizuku.Shizuku
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -721,6 +725,104 @@ class MainActivity : Activity() {
             .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
             .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
             .apply()
+        showLicenseDialog(comp, size)
+    }
+
+    private fun showLicenseDialog(comp: String, size: Pair<Int, Int>) {
+        val input = EditText(this).apply {
+            hint = "DS-XXXX-XXXX-XXXX"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            setSingleLine(true)
+            setText(prefs.getString("license_key", "") ?: "")
+            setSelection(text.length)
+        }
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(if (L.lang == "id") "Aktivasi Lisensi" else "License Activation")
+            .setMessage(if (L.lang == "id") "Masukkan License Key untuk melanjutkan Deploy." else "Enter your License Key to continue Deploy.")
+            .setView(input)
+            .setNegativeButton(L.t("close"), null)
+            .setPositiveButton(if (L.lang == "id") "VERIFIKASI" else "VERIFY", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val key = input.text.toString().trim()
+                if (key.isEmpty()) {
+                    input.error = if (L.lang == "id") "License Key wajib diisi" else "License Key is required"
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                activateLicense(key) { ok, message ->
+                    if (ok) {
+                        prefs.edit().putString("license_key", key).apply()
+                        launchStretch(comp, size)
+                    } else {
+                        toast(message)
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun licenseDeviceId(): String {
+        val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+        if (!androidId.isNullOrBlank()) return androidId
+        val saved = prefs.getString("license_device_id", null)
+        if (!saved.isNullOrBlank()) return saved
+        val generated = UUID.randomUUID().toString()
+        prefs.edit().putString("license_device_id", generated).apply()
+        return generated
+    }
+
+    private fun activateLicense(key: String, done: (Boolean, String) -> Unit) {
+        val progress = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(if (L.lang == "id") "Memeriksa Lisensi" else "Checking License")
+            .setMessage(if (L.lang == "id") "Menghubungi server lisensi..." else "Contacting license server...")
+            .setCancelable(false)
+            .create()
+        progress.show()
+
+        Thread {
+            var success = false
+            var message = if (L.lang == "id") "Tidak dapat menghubungi server lisensi" else "Unable to contact license server"
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$LICENSE_API/activate").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 12000
+                    readTimeout = 12000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val payload = JSONObject()
+                    .put("license_key", key)
+                    .put("device_id", licenseDeviceId())
+                    .toString()
+                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val json = JSONObject(response.ifBlank { "{}" })
+                success = code in 200..299 && json.optBoolean("success", false)
+                message = json.optString(
+                    "message",
+                    if (L.lang == "id") "Lisensi ditolak (HTTP $code)" else "License rejected (HTTP $code)"
+                )
+            } catch (_: Exception) {
+                // Keep the user-facing error generic; do not expose network internals.
+            } finally {
+                connection?.disconnect()
+            }
+            runOnUiThread {
+                progress.dismiss()
+                done(success, message)
+            }
+        }.start()
+    }
+
+    private fun launchStretch(comp: String, size: Pair<Int, Int>) {
         startActivity(
             Intent(this, StretchActivity::class.java)
                 .putExtra(StretchActivity.EXTRA_COMPONENT, comp)
@@ -799,6 +901,7 @@ class MainActivity : Activity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     companion object {
+        private const val LICENSE_API = "https://displaystretch-license-api.emelias297.workers.dev"
         private const val COLUMNS = 4
         private val RATIOS = listOf("4:3", "16:10", "16:9", "CUSTOM")
         private val QUALITIES = listOf(540, 720, 900, 1080, 0)

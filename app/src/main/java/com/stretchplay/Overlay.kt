@@ -38,6 +38,10 @@ object K {
     const val HUD_Y = "hud_y"
     const val GEAR_X = "gear_x"
     const val GEAR_Y = "gear_y"
+    const val HUD_X_RATIO = "hud_x_ratio"
+    const val HUD_Y_RATIO = "hud_y_ratio"
+    const val GEAR_X_RATIO = "gear_x_ratio"
+    const val GEAR_Y_RATIO = "gear_y_ratio"
     const val QUICK = "quick"
 }
 

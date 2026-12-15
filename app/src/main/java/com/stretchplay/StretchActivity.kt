@@ -179,9 +179,10 @@ class StretchActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             addView(crossBtn, buttonParams())
             addView(hudBtn, buttonParams())
-            addView(gear, buttonParams())
         }
         root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
+        root.addView(gear, FrameLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
+        setupGearDrag()
 
         loading = buildLoading()
         root.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -290,6 +291,18 @@ class StretchActivity : Activity() {
             hlp.gravity = gravityFor(prefs.int(K.HUD_POS, 0))
             hlp.setMargins(dp(10), dp(10), dp(10), dp(10))
         }
+        val gxp = prefs.int(K.GEAR_X, -1)
+        val gyp = prefs.int(K.GEAR_Y, -1)
+        val glp = gear.layoutParams as FrameLayout.LayoutParams
+        if (gxp >= 0 && gyp >= 0) {
+            val x = if (rootView.width > 0 && gear.width > 0) gxp.coerceIn(0, (rootView.width - gear.width).coerceAtLeast(0)) else gxp
+            val y = if (rootView.height > 0 && gear.height > 0) gyp.coerceIn(0, (rootView.height - gear.height).coerceAtLeast(0)) else gyp
+            glp.gravity = Gravity.TOP or Gravity.START
+            glp.setMargins(x, y, 0, 0)
+        } else {
+            glp.gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+            glp.setMargins(dp(12), dp(12), dp(12), dp(12))
+        }
         (bar.layoutParams as FrameLayout.LayoutParams).gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
         val quick = if (prefs.bool(K.QUICK, true)) View.VISIBLE else View.GONE
         crossBtn.visibility = quick
@@ -361,6 +374,67 @@ class StretchActivity : Activity() {
                     }
                     dragging = false
                     v.alpha = 1f
+                }
+            }
+            true
+        }
+    }
+
+    /** Long-press the gear button, then drag it independently; its position is saved. */
+    private fun setupGearDrag() {
+        var dragging = false
+        var moved = false
+        var offX = 0f
+        var offY = 0f
+        var startX = 0f
+        var startY = 0f
+        val arm = Runnable {
+            dragging = true
+            gear.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            gear.alpha = 0.7f
+        }
+        gear.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragging = false
+                    moved = false
+                    offX = ev.rawX - v.left
+                    offY = ev.rawY - v.top
+                    startX = ev.rawX
+                    startY = ev.rawY
+                    ui.postDelayed(arm, 400)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        val maxX = (rootView.width - v.width).coerceAtLeast(0)
+                        val maxY = (rootView.height - v.height).coerceAtLeast(0)
+                        val x = (ev.rawX - offX).toInt().coerceIn(0, maxX)
+                        val y = (ev.rawY - offY).toInt().coerceIn(0, maxY)
+                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        lp.gravity = Gravity.TOP or Gravity.START
+                        lp.setMargins(x, y, 0, 0)
+                        v.layoutParams = lp
+                        moved = true
+                    } else if (abs(ev.rawX - startX) > dp(10) || abs(ev.rawY - startY) > dp(10)) {
+                        ui.removeCallbacks(arm)
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    ui.removeCallbacks(arm)
+                    if (dragging && moved) {
+                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        prefs.set(K.GEAR_X, lp.leftMargin)
+                        prefs.set(K.GEAR_Y, lp.topMargin)
+                    } else if (!dragging) {
+                        v.performClick()
+                    }
+                    dragging = false
+                    v.alpha = if (panel.visibility == View.VISIBLE) 1f else 0.45f
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(arm)
+                    dragging = false
+                    v.alpha = if (panel.visibility == View.VISIBLE) 1f else 0.45f
                 }
             }
             true

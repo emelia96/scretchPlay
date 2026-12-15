@@ -188,6 +188,11 @@ class StretchActivity : Activity() {
         root.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         setContentView(root)
+        rootView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val sizeChanged = (right - left) != (oldRight - oldLeft) ||
+                (bottom - top) != (oldBottom - oldTop)
+            if (sizeChanged && ::gear.isInitialized && ::hud.isInitialized) applyOverlay()
+        }
         hideBars()
         applyOverlay()
 
@@ -275,28 +280,58 @@ class StretchActivity : Activity() {
         else -> Gravity.BOTTOM or Gravity.END
     }
 
+    private fun positionRatio(position: Int, available: Int): Int {
+        if (available <= 0) return 0
+        return (position.coerceIn(0, available) * 10000f / available).toInt()
+    }
+
     private fun applyOverlay() {
         cross.apply(prefs)
         var hx = prefs.int(K.HUD_X, -1)
         var hy = prefs.int(K.HUD_Y, -1)
+        val hxr = prefs.int(K.HUD_X_RATIO, -1)
+        val hyr = prefs.int(K.HUD_Y_RATIO, -1)
         val hlp = hud.layoutParams as FrameLayout.LayoutParams
-        if (hx >= 0 && hy >= 0) {
-            if (rootView.width > 0 && hud.width > 0) {
-                hx = hx.coerceIn(0, (rootView.width - hud.width).coerceAtLeast(0))
-                hy = hy.coerceIn(0, (rootView.height - hud.height).coerceAtLeast(0))
+        if ((hxr >= 0 && hyr >= 0) || (hx >= 0 && hy >= 0)) {
+            val maxX = (rootView.width - hud.width).coerceAtLeast(0)
+            val maxY = (rootView.height - hud.height).coerceAtLeast(0)
+            if (hxr >= 0 && hyr >= 0 && rootView.width > 0 && rootView.height > 0) {
+                hx = (hxr.coerceIn(0, 10000) * maxX / 10000f).toInt()
+                hy = (hyr.coerceIn(0, 10000) * maxY / 10000f).toInt()
+            } else if (rootView.width > 0 && rootView.height > 0 && hud.width > 0 && hud.height > 0) {
+                hx = hx.coerceIn(0, maxX)
+                hy = hy.coerceIn(0, maxY)
+                prefs.set(K.HUD_X_RATIO, positionRatio(hx, maxX))
+                prefs.set(K.HUD_Y_RATIO, positionRatio(hy, maxY))
             }
             hlp.gravity = Gravity.TOP or Gravity.START
-            hlp.setMargins(hx, hy, 0, 0)
+            hlp.setMargins(hx.coerceAtLeast(0), hy.coerceAtLeast(0), 0, 0)
         } else {
             hlp.gravity = gravityFor(prefs.int(K.HUD_POS, 0))
             hlp.setMargins(dp(10), dp(10), dp(10), dp(10))
         }
         val gxp = prefs.int(K.GEAR_X, -1)
         val gyp = prefs.int(K.GEAR_Y, -1)
+        val gxRatio = prefs.int(K.GEAR_X_RATIO, -1)
+        val gyRatio = prefs.int(K.GEAR_Y_RATIO, -1)
         val glp = gear.layoutParams as FrameLayout.LayoutParams
-        if (gxp >= 0 && gyp >= 0) {
-            val x = if (rootView.width > 0 && gear.width > 0) gxp.coerceIn(0, (rootView.width - gear.width).coerceAtLeast(0)) else gxp
-            val y = if (rootView.height > 0 && gear.height > 0) gyp.coerceIn(0, (rootView.height - gear.height).coerceAtLeast(0)) else gyp
+        if ((gxRatio >= 0 && gyRatio >= 0) || (gxp >= 0 && gyp >= 0)) {
+            val maxX = (rootView.width - gear.width).coerceAtLeast(0)
+            val maxY = (rootView.height - gear.height).coerceAtLeast(0)
+            val x: Int
+            val y: Int
+            if (gxRatio >= 0 && gyRatio >= 0 && rootView.width > 0 && rootView.height > 0) {
+                x = (gxRatio.coerceIn(0, 10000) * maxX / 10000f).toInt()
+                y = (gyRatio.coerceIn(0, 10000) * maxY / 10000f).toInt()
+            } else if (rootView.width > 0 && rootView.height > 0 && gear.width > 0 && gear.height > 0) {
+                x = gxp.coerceIn(0, maxX)
+                y = gyp.coerceIn(0, maxY)
+                prefs.set(K.GEAR_X_RATIO, positionRatio(x, maxX))
+                prefs.set(K.GEAR_Y_RATIO, positionRatio(y, maxY))
+            } else {
+                x = gxp.coerceAtLeast(0)
+                y = gyp.coerceAtLeast(0)
+            }
             glp.gravity = Gravity.TOP or Gravity.START
             glp.setMargins(x, y, 0, 0)
         } else {
@@ -374,6 +409,8 @@ class StretchActivity : Activity() {
                         val lp = v.layoutParams as FrameLayout.LayoutParams
                         prefs.set(K.HUD_X, lp.leftMargin)
                         prefs.set(K.HUD_Y, lp.topMargin)
+                        prefs.set(K.HUD_X_RATIO, positionRatio(lp.leftMargin, (rootView.width - v.width).coerceAtLeast(0)))
+                        prefs.set(K.HUD_Y_RATIO, positionRatio(lp.topMargin, (rootView.height - v.height).coerceAtLeast(0)))
                     }
                     dragging = false
                     v.alpha = 1f
@@ -428,6 +465,8 @@ class StretchActivity : Activity() {
                         val lp = v.layoutParams as FrameLayout.LayoutParams
                         prefs.set(K.GEAR_X, lp.leftMargin)
                         prefs.set(K.GEAR_Y, lp.topMargin)
+                        prefs.set(K.GEAR_X_RATIO, positionRatio(lp.leftMargin, (rootView.width - v.width).coerceAtLeast(0)))
+                        prefs.set(K.GEAR_Y_RATIO, positionRatio(lp.topMargin, (rootView.height - v.height).coerceAtLeast(0)))
                     } else if (!dragging) {
                         v.performClick()
                     }

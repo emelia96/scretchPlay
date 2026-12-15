@@ -36,6 +36,8 @@ object K {
     const val GEAR_POS = "gear_pos"
     const val HUD_X = "hud_x"
     const val HUD_Y = "hud_y"
+    const val GEAR_X = "gear_x"
+    const val GEAR_Y = "gear_y"
     const val QUICK = "quick"
 }
 
@@ -220,7 +222,18 @@ object OverlayUi {
             onChange()
         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         box.addView(sub(L.t("gear_pos")))
-        box.addView(W.group(ctx, corners, p.int(K.GEAR_POS, 1)) { p.set(K.GEAR_POS, it); onChange() })
+        box.addView(W.group(ctx, corners, p.int(K.GEAR_POS, 1)) {
+            p.set(K.GEAR_POS, it)
+            p.set(K.GEAR_X, -1)
+            p.set(K.GEAR_Y, -1)
+            onChange()
+        })
+        box.addView(W.label(ctx, L.t("hud_drag_hint")).apply { textSize = 10f })
+        box.addView(W.chip(ctx, L.t("hud_reset")) {
+            p.set(K.GEAR_X, -1)
+            p.set(K.GEAR_Y, -1)
+            onChange()
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         box.addView(Space(ctx, 10))
         box.addView(W.toggle(ctx, L.t("quick"), p.bool(K.QUICK, true)) { p.set(K.QUICK, it); onChange() },
             LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))

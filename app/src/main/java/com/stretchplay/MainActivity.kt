@@ -741,10 +741,15 @@ class MainActivity : Activity() {
             .setMessage(if (L.lang == "id") "Masukkan License Key untuk melanjutkan Deploy." else "Enter your License Key to continue Deploy.")
             .setView(input)
             .setNegativeButton(L.t("close"), null)
+            .setNeutralButton(if (L.lang == "id") "REQUEST KEY" else "REQUEST KEY", null)
             .setPositiveButton(if (L.lang == "id") "VERIFIKASI" else "VERIFY", null)
             .create()
 
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                submitLicenseRequest()
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val key = input.text.toString().trim()
                 if (key.isEmpty()) {
@@ -773,6 +778,67 @@ class MainActivity : Activity() {
         val generated = UUID.randomUUID().toString()
         prefs.edit().putString("license_device_id", generated).apply()
         return generated
+    }
+
+    private fun submitLicenseRequest() {
+        val progress = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(if (L.lang == "id") "Mengirim Permintaan" else "Sending Request")
+            .setMessage(if (L.lang == "id") "Mengirim Device ID ke server..." else "Sending Device ID to server...")
+            .setCancelable(false)
+            .create()
+        progress.show()
+
+        Thread {
+            var message = if (L.lang == "id") "Permintaan gagal dikirim." else "Unable to submit request."
+            var success = false
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$LICENSE_API/request-key").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 12000
+                    readTimeout = 12000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+                val payload = JSONObject()
+                    .put("device_id", licenseDeviceId())
+                    .put("device_info", deviceInfo)
+                    .toString()
+                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val json = JSONObject(response.ifBlank { "{}" })
+                success = code in 200..299 && json.optBoolean("success", false)
+                message = if (success) {
+                    if (L.lang == "id") {
+                        "Permintaan berhasil dikirim. Device ID: ${licenseDeviceId()}\nSilakan tunggu persetujuan admin."
+                    } else {
+                        "Request submitted. Please wait for admin approval."
+                    }
+                } else {
+                    json.optString("error", "Request rejected (HTTP $code)")
+                }
+            } catch (_: Exception) {
+                // Keep the user-facing error generic.
+            } finally {
+                connection?.disconnect()
+            }
+            runOnUiThread {
+                progress.dismiss()
+                AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(if (success) {
+                        if (L.lang == "id") "Permintaan Terkirim" else "Request Submitted"
+                    } else {
+                        if (L.lang == "id") "Permintaan Gagal" else "Request Failed"
+                    })
+                    .setMessage(message)
+                    .setPositiveButton(L.t("close"), null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun activateLicense(key: String, done: (Boolean, String) -> Unit) {

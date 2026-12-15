@@ -434,13 +434,6 @@ class StretchActivity : Activity() {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(C.ACCENT)
         }, LinearLayout.LayoutParams(dp(220), dp(6)).apply { topMargin = dp(18) })
-        box.addView(TextView(this).apply {
-            text = L.t("deploying_hint") + "  ·  ${vw}×${vh} · ${rate}HZ"
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            setTextColor(C.SUB)
-            setPadding(0, dp(14), 0, 0)
-        })
         return box
     }
 

@@ -371,8 +371,8 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(12))
         })
         card.addView(W.label(this, L.t("footer_contact")))
-        card.addView(W.cutButton(this, "TELEGRAM  @agustin0_d3ni", withAlpha(C.ACCENT, 0x22), C.ACCENT, C.ACCENT) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/agustin0_d3ni"))) }
+        card.addView(W.cutButton(this, "TELEGRAM  @StretchPlaySupportBot", withAlpha(C.ACCENT, 0x22), C.ACCENT, C.ACCENT) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/StretchPlaySupportBot"))) }
         })
         card.addView(TextView(this).apply {
             text = L.t("footer_risk")

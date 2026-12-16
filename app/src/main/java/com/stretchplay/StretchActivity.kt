@@ -64,6 +64,8 @@ class StretchActivity : Activity() {
     private var vh = 0
     private var dpi = 0
     private var rate = 60
+    private var fitMode = false
+    private var fitTouchActive = false
 
     @Volatile private var service: IBinder? = null
     @Volatile private var displayId = -1
@@ -124,6 +126,7 @@ class StretchActivity : Activity() {
         vh = intent.getIntExtra(EXTRA_HEIGHT, 1080)
         dpi = intent.getIntExtra(EXTRA_DPI, 320)
         rate = intent.getIntExtra(EXTRA_RATE, 60)
+        fitMode = intent.getStringExtra(EXTRA_DISPLAY_MODE) == "FIT"
         val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
         val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
         requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -139,7 +142,7 @@ class StretchActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         rootView = root
 
-        renderer = GameRenderer(vw, vh, { s -> onGlSurface(s) }, { runOnUiThread { hideLoading() } })
+        renderer = GameRenderer(vw, vh, fitMode, { s -> onGlSurface(s) }, { runOnUiThread { hideLoading() } })
         glView = GLSurfaceView(this)
         renderer.glView = glView
         glView.setEGLContextClientVersion(2)
@@ -268,13 +271,37 @@ class StretchActivity : Activity() {
         val id = displayId
         if (id < 0 || w == 0 || h == 0) return
         val e = MotionEvent.obtain(ev)
-        scale.setScale(vw.toFloat() / w, vh.toFloat() / h)
+        if (fitMode) {
+            val factor = minOf(w.toFloat() / vw.coerceAtLeast(1), h.toFloat() / vh.coerceAtLeast(1))
+            val drawW = vw * factor
+            val drawH = vh * factor
+            val left = (w - drawW) / 2f
+            val top = (h - drawH) / 2f
+            val right = left + drawW
+            val bottom = top + drawH
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                fitTouchActive = ev.x >= left && ev.x <= right && ev.y >= top && ev.y <= bottom
+            }
+            if (!fitTouchActive) {
+                e.recycle()
+                return
+            }
+            val sx = vw.toFloat() / drawW
+            val sy = vh.toFloat() / drawH
+            scale.setValues(floatArrayOf(sx, 0f, -left * sx, 0f, sy, -top * sy, 0f, 0f, 1f))
+        } else {
+            fitTouchActive = true
+            scale.setScale(vw.toFloat() / w, vh.toFloat() / h)
+        }
         e.transform(scale)
         try {
             Proto.inject(b, e, id)
         } catch (_: Throwable) {
         } finally {
             e.recycle()
+            if (fitMode && (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL)) {
+                fitTouchActive = false
+            }
         }
     }
 
@@ -691,5 +718,6 @@ class StretchActivity : Activity() {
         const val EXTRA_ENGINE = "engine"
         const val EXTRA_IS_GAME = "is_game"
         const val EXTRA_ORIENTATION = "app_orientation"
+        const val EXTRA_DISPLAY_MODE = "display_mode"
     }
 }

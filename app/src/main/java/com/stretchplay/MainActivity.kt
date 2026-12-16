@@ -866,7 +866,66 @@ class MainActivity : Activity() {
             .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
             .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
             .apply()
-        showLicenseDialog(comp, size)
+        checkLicenseBeforeLaunch(comp, size)
+    }
+
+    private fun checkLicenseBeforeLaunch(comp: String, size: Pair<Int, Int>) {
+        val key = prefs.getString("license_key", "").orEmpty()
+        val activated = prefs.getBoolean("license_activated", false)
+        if (key.isBlank() || !activated) { showLicenseDialog(comp, size); return }
+        val expiry = prefs.getString("license_expires_at", null)
+        val expiryMillis = expiry?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+        if (expiry != null && expiryMillis == null) { showLicenseDialog(comp, size); return }
+        if (expiryMillis != null && System.currentTimeMillis() >= expiryMillis) {
+            toast(if (L.lang == "id") "Masa berlaku lisensi telah habis. Masukkan key yang valid." else "License has expired. Enter a valid key.")
+            showLicenseDialog(comp, size); return
+        }
+        val lastCheck = prefs.getLong("license_last_check", 0L)
+        if (System.currentTimeMillis() - lastCheck < 24L * 60L * 60L * 1000L) {
+            launchStretch(comp, size); return
+        }
+        validateSavedLicense(key) { serverResult ->
+            if (serverResult == true) {
+                prefs.edit().putLong("license_last_check", System.currentTimeMillis()).apply()
+                launchStretch(comp, size)
+            } else if (serverResult == false) {
+                prefs.edit().putBoolean("license_activated", false).apply()
+                toast(if (L.lang == "id") "Lisensi dinonaktifkan atau tidak valid oleh server." else "License was disabled or rejected by the server.")
+                showLicenseDialog(comp, size)
+            } else {
+                // Network failure: retain the last known valid local state until its expiry.
+                launchStretch(comp, size)
+            }
+        }
+    }
+
+    private fun validateSavedLicense(key: String, done: (Boolean?) -> Unit) {
+        Thread {
+            var result: Boolean? = null
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$LICENSE_API/validate").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 12000; readTimeout = 12000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val payload = JSONObject().put("license_key", key).put("device_id", licenseDeviceId()).toString()
+                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val json = JSONObject(response.ifBlank { "{}" })
+                if (code in 200..299 && json.has("valid")) result = json.optBoolean("valid")
+                if (result == true) {
+                    val expiryValue = json.optString("expires_at", "").takeIf { it.isNotBlank() && it != "null" }
+                    prefs.edit().putString("license_expires_at", expiryValue).apply()
+                    prefs.edit().putString("license_type", json.optString("license_type", "regular")).apply()
+                }
+            } catch (_: Exception) {
+                result = null
+            } finally { connection?.disconnect() }
+            runOnUiThread { if (!isFinishing) done(result) }
+        }.start()
     }
 
     private fun showLicenseDialog(comp: String, size: Pair<Int, Int>) {
@@ -1139,6 +1198,16 @@ class MainActivity : Activity() {
                     "message",
                     if (L.lang == "id") "Lisensi ditolak (HTTP $code)" else "License rejected (HTTP $code)"
                 )
+                if (success) {
+                    val expiryValue = json.optString("expires_at", "").takeIf { it.isNotBlank() && it != "null" }
+                    prefs.edit()
+                        .putBoolean("license_activated", true)
+                        .putLong("license_last_check", System.currentTimeMillis())
+                        .putString("license_expires_at", expiryValue)
+                        .putString("license_type", json.optString("license_type", "regular"))
+                        .putString("license_activated_at", json.optString("activated_at", ""))
+                        .apply()
+                }
             } catch (_: Exception) {
                 // Keep the user-facing error generic; do not expose network internals.
             } finally {

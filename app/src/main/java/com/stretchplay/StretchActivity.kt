@@ -431,9 +431,8 @@ class StretchActivity : Activity() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     ui.removeCallbacks(arm)
                     if (dragging) {
-                        val lp = v.layoutParams as FrameLayout.LayoutParams
-                        prefs.set(K.GEAR_X, lp.leftMargin)
-                        prefs.set(K.GEAR_Y, lp.topMargin)
+                        prefs.set(K.GEAR_X, v.left)
+                        prefs.set(K.GEAR_Y, v.top)
                     } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
                         v.performClick()
                     }

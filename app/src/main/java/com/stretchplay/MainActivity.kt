@@ -478,6 +478,7 @@ class MainActivity : Activity() {
                 it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 selected = app.component
                 rebuildGrid()
+                updateResult()
                 updateDeploy()
             }
         }

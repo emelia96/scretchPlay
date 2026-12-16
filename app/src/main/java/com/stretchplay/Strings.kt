@@ -28,6 +28,12 @@ object L {
         "sec_game" to ("SELECT GAME" to "PILIH GAME"),
         "sec_engine" to ("ENGINE" to "MESIN"),
         "sec_overlay" to ("OVERLAY" to "OVERLAY"),
+        "sec_background" to ("BACKGROUND PROTECTION" to "PERLINDUNGAN LATAR BELAKANG"),
+        "battery_settings" to ("OPEN BATTERY SETTINGS" to "BUKA PENGATURAN BATERAI"),
+        "battery_unrestricted" to ("Battery status: Unrestricted ✓" to "Status baterai: Tidak dibatasi ✓"),
+        "battery_optimized" to ("Battery status: Optimized · may be restricted" to "Status baterai: Dioptimalkan · mungkin dibatasi"),
+        "battery_settings_fail" to ("Could not open battery settings on this device." to "Tidak dapat membuka pengaturan baterai di perangkat ini."),
+        "background_note" to ("Choose StretchPlay in the battery settings and set it to Unrestricted / Don't optimize if your device offers that option. Some brands also have separate Auto-start or Background activity controls. This reduces restrictions but cannot prevent Android from stopping the app in every situation." to "Pilih StretchPlay di pengaturan baterai lalu atur ke Tidak dibatasi / Jangan optimalkan jika tersedia. Beberapa merek juga memiliki pengaturan Mulai otomatis atau Aktivitas latar belakang. Ini mengurangi pembatasan, tetapi tidak menjamin Android tidak akan pernah menghentikan aplikasi.");
         "aspect" to ("ASPECT RATIO" to "RASIO LAYAR"),
         "resolution" to ("RESOLUTION" to "RESOLUSI"),
         "refresh" to ("REFRESH RATE" to "REFRESH RATE"),

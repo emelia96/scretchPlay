@@ -248,7 +248,7 @@ class MainActivity : Activity() {
         card.addView(W.label(this, L.t("display_mode")))
         card.addView(chipRow(listOf("STRETCH", "FIT").map { mode ->
             val label = if (mode == "FIT") L.t("mode_fit") else L.t("mode_stretch")
-            W.chip(this, label) { displayMode = mode; refreshChips() }
+            W.chip(this, label) { displayMode = mode; prefs.edit().putString("displayMode", displayMode).apply(); refreshChips() }
                 .also { displayModeChips.add(mode to it) }
         }))
 

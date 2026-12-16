@@ -170,6 +170,8 @@ object L {
                 "StretchPlay menjalankan aplikasi atau game dengan rasio dan resolusi pilihanmu (misalnya 4:3), lalu menyesuaikannya agar memenuhi layar. Sentuhan dikonversi otomatis agar bidikan tetap akurat. Dilengkapi crosshair dan HUD info sistem. Bekerja dengan root, ADB bawaan, atau Shizuku."
             ),
         "footer_contact" to ("CONTACT & SUGGESTIONS" to "KONTAK & SARAN"),
+        "coming_soon" to ("Coming soon" to "Segera hadir"),
+        "contact_open_fail" to ("Could not open the Facebook link. Please check your browser or internet connection." to "Tidak dapat membuka tautan Facebook. Periksa browser atau koneksi internet."),
         "footer_risk" to (
             "Use at your own risk. Online games may detect overlays and could restrict accounts. Some games forbid crosshair overlays." to
                 "Pakai dengan risiko sendiri. Game online bisa mendeteksi overlay dan dapat membatasi akun. Sebagian game melarang overlay crosshair."

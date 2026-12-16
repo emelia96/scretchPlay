@@ -43,7 +43,7 @@ import rikka.shizuku.Shizuku
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Home screen: 01 display, 02 game, 03 engine, 04 overlay, then DEPLOY. */
+/** Home screen: 01 display, 02 engine, 03 game/apps, 04 overlay, then DEPLOY. */
 class MainActivity : Activity() {
 
     private class AppEntry(val label: String, val component: String, val icon: Drawable, val game: Boolean)
@@ -127,8 +127,8 @@ class MainActivity : Activity() {
         }
         buildHeader(content)
         buildDisplaySection(content)
-        buildGameSection(content)
         buildEngineSection(content)
+        buildGameSection(content)
         buildOverlaySection(content)
         buildBackgroundSection(content)
         buildFooter(content)

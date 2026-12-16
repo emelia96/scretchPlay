@@ -289,8 +289,8 @@ object OverlayUi {
                 setColor(0xFFE4E3FF.toInt())
                 cornerRadius = ctx.dp(16).toFloat()
             }
-            addView(heading, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-            addView(arrow, LinearLayout.LayoutParams(ctx.dp(32), MATCH_PARENT))
+            addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(arrow, LinearLayout.LayoutParams(ctx.dp(32), WRAP_CONTENT))
             minimumHeight = ctx.dp(52)
             isClickable = true
             isFocusable = true

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.Context
 import android.content.Intent
@@ -123,6 +124,11 @@ class StretchActivity : Activity() {
         vh = intent.getIntExtra(EXTRA_HEIGHT, 1080)
         dpi = intent.getIntExtra(EXTRA_DPI, 320)
         rate = intent.getIntExtra(EXTRA_RATE, 60)
+        val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
+        val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
+        requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else if (appOrientation == "PORTRAIT") ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
@@ -179,9 +185,16 @@ class StretchActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             addView(crossBtn, buttonParams())
             addView(hudBtn, buttonParams())
-            addView(gear, buttonParams())
         }
-        root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
+        root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(dp(12), dp(12), dp(12), dp(12))
+        })
+        root.addView(gear, FrameLayout.LayoutParams(dp(42), dp(42)).apply {
+            gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+            setMargins(dp(12), dp(12), dp(12), dp(12))
+        })
+        setupGearDrag()
 
         loading = buildLoading()
         root.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -278,6 +291,9 @@ class StretchActivity : Activity() {
         cross.apply(prefs)
         var hx = prefs.int(K.HUD_X, -1)
         var hy = prefs.int(K.HUD_Y, -1)
+        val bgAlpha = prefs.int(K.HUD_BG_ALPHA, 53).coerceIn(0, 100) * 255 / 100
+        hud.background = shape(withAlpha(Color.BLACK, bgAlpha), 8)
+        hud.setTextColor(prefs.int(K.HUD_TEXT_COLOR, Color.WHITE))
         val hlp = hud.layoutParams as FrameLayout.LayoutParams
         if (hx >= 0 && hy >= 0) {
             if (rootView.width > 0 && hud.width > 0) {
@@ -290,7 +306,19 @@ class StretchActivity : Activity() {
             hlp.gravity = gravityFor(prefs.int(K.HUD_POS, 0))
             hlp.setMargins(dp(10), dp(10), dp(10), dp(10))
         }
-        (bar.layoutParams as FrameLayout.LayoutParams).gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+        (bar.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.END
+        val gxp = prefs.int(K.GEAR_X, -1)
+        val gyp = prefs.int(K.GEAR_Y, -1)
+        val glp = gear.layoutParams as FrameLayout.LayoutParams
+        if (gxp >= 0 && gyp >= 0) {
+            val gx = if (rootView.width > 0 && gear.width > 0) gxp.coerceIn(0, (rootView.width - gear.width).coerceAtLeast(0)) else gxp
+            val gy = if (rootView.height > 0 && gear.height > 0) gyp.coerceIn(0, (rootView.height - gear.height).coerceAtLeast(0)) else gyp
+            glp.gravity = Gravity.TOP or Gravity.START
+            glp.setMargins(gx, gy, 0, 0)
+        } else {
+            glp.gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+            glp.setMargins(dp(12), dp(12), dp(12), dp(12))
+        }
         val quick = if (prefs.bool(K.QUICK, true)) View.VISIBLE else View.GONE
         crossBtn.visibility = quick
         hudBtn.visibility = quick
@@ -358,6 +386,56 @@ class StretchActivity : Activity() {
                         val lp = v.layoutParams as FrameLayout.LayoutParams
                         prefs.set(K.HUD_X, lp.leftMargin)
                         prefs.set(K.HUD_Y, lp.topMargin)
+                    }
+                    dragging = false
+                    v.alpha = 1f
+                }
+            }
+            true
+        }
+    }
+
+    /** Long-press and drag the settings button anywhere; its position persists. */
+    private fun setupGearDrag() {
+        var dragging = false
+        var offX = 0f
+        var offY = 0f
+        var startX = 0f
+        var startY = 0f
+        val arm = Runnable {
+            dragging = true
+            gear.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            gear.alpha = 0.7f
+        }
+        gear.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    offX = ev.rawX - v.left
+                    offY = ev.rawY - v.top
+                    startX = ev.rawX
+                    startY = ev.rawY
+                    ui.postDelayed(arm, 400)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        val x = (ev.rawX - offX).toInt().coerceIn(0, (rootView.width - v.width).coerceAtLeast(0))
+                        val y = (ev.rawY - offY).toInt().coerceIn(0, (rootView.height - v.height).coerceAtLeast(0))
+                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        lp.gravity = Gravity.TOP or Gravity.START
+                        lp.setMargins(x, y, 0, 0)
+                        v.layoutParams = lp
+                    } else if (abs(ev.rawX - startX) > dp(10) || abs(ev.rawY - startY) > dp(10)) {
+                        ui.removeCallbacks(arm)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(arm)
+                    if (dragging) {
+                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        prefs.set(K.GEAR_X, lp.leftMargin)
+                        prefs.set(K.GEAR_Y, lp.topMargin)
+                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        v.performClick()
                     }
                     dragging = false
                     v.alpha = 1f
@@ -612,5 +690,7 @@ class StretchActivity : Activity() {
         const val EXTRA_DPI = "dpi"
         const val EXTRA_RATE = "rate"
         const val EXTRA_ENGINE = "engine"
+        const val EXTRA_IS_GAME = "is_game"
+        const val EXTRA_ORIENTATION = "app_orientation"
     }
 }

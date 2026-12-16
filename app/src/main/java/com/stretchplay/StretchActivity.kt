@@ -187,7 +187,7 @@ class StretchActivity : Activity() {
             addView(hudBtn, buttonParams())
         }
         root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
-            gravity = Gravity.TOP or Gravity.END
+            gravity = Gravity.TOP or Gravity.START
             setMargins(dp(12), dp(12), dp(12), dp(12))
         })
         root.addView(gear, FrameLayout.LayoutParams(dp(42), dp(42)).apply {
@@ -306,7 +306,7 @@ class StretchActivity : Activity() {
             hlp.gravity = gravityFor(prefs.int(K.HUD_POS, 0))
             hlp.setMargins(dp(10), dp(10), dp(10), dp(10))
         }
-        (bar.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.END
+        (bar.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.START
         val gxp = prefs.int(K.GEAR_X, -1)
         val gyp = prefs.int(K.GEAR_Y, -1)
         val glp = gear.layoutParams as FrameLayout.LayoutParams

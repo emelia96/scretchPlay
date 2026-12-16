@@ -34,6 +34,10 @@ object K {
     const val H_CLOCK = "h_clock"
     const val HUD_POS = "hud_pos"
     const val GEAR_POS = "gear_pos"
+    const val GEAR_X = "gear_x"
+    const val GEAR_Y = "gear_y"
+    const val HUD_BG_ALPHA = "hud_bg_alpha"
+    const val HUD_TEXT_COLOR = "hud_text_color"
     const val HUD_X = "hud_x"
     const val HUD_Y = "hud_y"
     const val QUICK = "quick"
@@ -196,6 +200,30 @@ object OverlayUi {
         box.addView(sub(L.t("hud")))
         box.addView(W.toggle(ctx, L.t("show"), p.bool(K.HUD_ON, false)) { p.set(K.HUD_ON, it); onChange() },
             LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        box.addView(W.slider(ctx, L.t("hud_bg_opacity"), 0, 100, p.int(K.HUD_BG_ALPHA, 53), "%") { p.set(K.HUD_BG_ALPHA, it); onChange() })
+        box.addView(sub(L.t("hud_text_color")))
+        val hudSwatches = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFF2D2D.toInt(), 0xFF00FF66.toInt(), 0xFF00E5FF.toInt(), 0xFFFF2E88.toInt(), 0xFFFFE600.toInt(), 0xFFFF8A00.toInt())
+        val hudSwatchViews = ArrayList<View>()
+        fun styleHudSwatches() {
+            val cur = p.int(K.HUD_TEXT_COLOR, Color.WHITE)
+            hudSwatchViews.forEachIndexed { i, v ->
+                val sel = hudSwatches[i] == cur
+                v.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(hudSwatches[i])
+                    setStroke(ctx.dp(if (sel) 3 else 1), if (sel) Color.WHITE else C.STROKE)
+                }
+            }
+        }
+        val hudSwatchRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        hudSwatches.forEach { col ->
+            val v = View(ctx)
+            v.setOnClickListener { p.set(K.HUD_TEXT_COLOR, col); styleHudSwatches(); onChange() }
+            hudSwatchViews.add(v)
+            hudSwatchRow.addView(v, LinearLayout.LayoutParams(ctx.dp(32), ctx.dp(32)).apply { setMargins(0, 0, ctx.dp(10), 0) })
+        }
+        styleHudSwatches()
+        box.addView(hudSwatchRow)
         val items = listOf(
             K.H_FPS to "h_fps", K.H_BATT to "h_batt", K.H_BATP to "h_batp", K.H_CUR to "h_cur",
             K.H_RAM to "h_ram", K.H_CPUT to "h_cput", K.H_GPUT to "h_gput", K.H_FREQ to "h_freq", K.H_CLOCK to "h_clock",

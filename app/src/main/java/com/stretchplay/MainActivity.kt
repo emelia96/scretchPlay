@@ -60,6 +60,8 @@ class MainActivity : Activity() {
     private var dpiCustom = 400
     private var selected: String? = null
     private var gamesOnly = true
+    private var appOrientation = "LANDSCAPE"
+    private lateinit var orientationBox: LinearLayout
     private var engine = "" // "", root, adb, shizuku
     private var rootOk: Boolean? = null
 
@@ -108,6 +110,7 @@ class MainActivity : Activity() {
         dpiCustom = prefs.getInt("dpiCustom", 400)
         selected = prefs.getString("app", null)
         gamesOnly = prefs.getBoolean("gamesOnly", true)
+        appOrientation = prefs.getString("appOrientation", "LANDSCAPE") ?: "LANDSCAPE"
         engine = prefs.getString("engine", "") ?: ""
 
         window.statusBarColor = C.BG
@@ -308,6 +311,13 @@ class MainActivity : Activity() {
         card.addView(gridNote)
         appGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         card.addView(appGrid, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        orientationBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        orientationBox.addView(W.label(this, L.t("app_orientation")))
+        orientationBox.addView(W.group(this, listOf(L.t("landscape"), L.t("portrait")), if (appOrientation == "PORTRAIT") 1 else 0) { i ->
+            appOrientation = if (i == 1) "PORTRAIT" else "LANDSCAPE"
+            prefs.edit().putString("appOrientation", appOrientation).apply()
+        })
+        card.addView(orientationBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
     }
 
     private fun buildEngineSection(parent: LinearLayout) {
@@ -373,8 +383,8 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(12))
         })
         card.addView(W.label(this, L.t("footer_contact")))
-        card.addView(W.cutButton(this, "TELEGRAM  @agustin0_d3ni", withAlpha(C.ACCENT, 0x22), C.ACCENT, C.ACCENT) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/agustin0_d3ni"))) }
+        card.addView(W.cutButton(this, "FACEBOOK  ·  DEV D", withAlpha(C.ACCENT, 0x22), C.ACCENT, C.ACCENT) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.facebook.com/share/1E1RreNF4L/"))) }
         })
         card.addView(TextView(this).apply {
             text = L.t("footer_risk")
@@ -425,6 +435,7 @@ class MainActivity : Activity() {
 
     private fun rebuildGrid() {
         appGrid.removeAllViews()
+        updateOrientationUi()
         var list = if (gamesOnly) allApps.filter { it.game } else allApps
         gridNote.text = if (gamesOnly && list.isEmpty() && allApps.isNotEmpty()) {
             list = allApps
@@ -438,6 +449,11 @@ class MainActivity : Activity() {
             repeat(COLUMNS - rowApps.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
             appGrid.addView(row)
         }
+    }
+
+    private fun updateOrientationUi() {
+        val app = allApps.firstOrNull { it.component == selected }
+        orientationBox.visibility = if (app != null && !app.game) View.VISIBLE else View.GONE
     }
 
     private fun appCell(app: AppEntry): View {
@@ -469,15 +485,18 @@ class MainActivity : Activity() {
     // ---- state ----
 
     private fun currentSize(): Pair<Int, Int>? {
-        if (ratio == "CUSTOM") {
+        val size = if (ratio == "CUSTOM") {
             val w = customW.text.toString().toIntOrNull() ?: return null
             val h = customH.text.toString().toIntOrNull() ?: return null
-            return if (w in 200..4000 && h in 200..4000) w to h else null
+            if (w !in 200..4000 || h !in 200..4000) return null
+            w to h
+        } else {
+            val (rw, rh) = ratio.split(":").map { it.toInt() }
+            val h = if (quality == 0) shortSide else min(quality, shortSide)
+            (h * rw / rh) / 2 * 2 to h
         }
-        val (rw, rh) = ratio.split(":").map { it.toInt() }
-        val h = if (quality == 0) shortSide else min(quality, shortSide)
-        val w = (h * rw / rh) / 2 * 2
-        return w to h
+        val app = allApps.firstOrNull { it.component == selected }
+        return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size
     }
 
     private fun currentDpi(h: Int): Int = when (dpiChoice) {
@@ -724,6 +743,7 @@ class MainActivity : Activity() {
             .putString("ratio", ratio).putInt("quality", quality).putInt("rate", rate)
             .putString("dpiChoice", dpiChoice).putInt("dpiCustom", dpiCustom)
             .putString("app", comp).putBoolean("gamesOnly", gamesOnly)
+            .putString("appOrientation", appOrientation)
             .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
             .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
             .apply()
@@ -1021,6 +1041,8 @@ class MainActivity : Activity() {
                 .putExtra(StretchActivity.EXTRA_DPI, currentDpi(size.second))
                 .putExtra(StretchActivity.EXTRA_RATE, rate)
                 .putExtra(StretchActivity.EXTRA_ENGINE, engine)
+                .putExtra(StretchActivity.EXTRA_IS_GAME, allApps.firstOrNull { it.component == comp }?.game ?: true)
+                .putExtra(StretchActivity.EXTRA_ORIENTATION, appOrientation)
         )
     }
 

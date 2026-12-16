@@ -316,6 +316,7 @@ class MainActivity : Activity() {
         orientationBox.addView(W.group(this, listOf(L.t("landscape"), L.t("portrait")), if (appOrientation == "PORTRAIT") 1 else 0) { i ->
             appOrientation = if (i == 1) "PORTRAIT" else "LANDSCAPE"
             prefs.edit().putString("appOrientation", appOrientation).apply()
+            updateResult()
         })
         card.addView(orientationBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
     }
@@ -1038,7 +1039,7 @@ class MainActivity : Activity() {
                 .putExtra(StretchActivity.EXTRA_COMPONENT, comp)
                 .putExtra(StretchActivity.EXTRA_WIDTH, size.first)
                 .putExtra(StretchActivity.EXTRA_HEIGHT, size.second)
-                .putExtra(StretchActivity.EXTRA_DPI, currentDpi(size.second))
+                .putExtra(StretchActivity.EXTRA_DPI, currentDpi(min(size.first, size.second)))
                 .putExtra(StretchActivity.EXTRA_RATE, rate)
                 .putExtra(StretchActivity.EXTRA_ENGINE, engine)
                 .putExtra(StretchActivity.EXTRA_IS_GAME, allApps.firstOrNull { it.component == comp }?.game ?: true)

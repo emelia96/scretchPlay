@@ -66,7 +66,7 @@ object L {
         "st_shiz_ok" to ("● SHIZUKU READY" to "● SHIZUKU SIAP"),
         "st_error" to ("● ERROR" to "● ERROR"),
         "t_choose_engine" to ("Choose an engine first (section 03)." to "Pilih mesin dulu (bagian 03)."),
-        "t_pick_game" to ("Select a game first." to "Pilih game dulu."),
+        "t_pick_game" to ("Select an app first." to "Pilih aplikasi dulu."),
         "t_not_ready" to ("Engine is not ready. Tap the status badge." to "Mesin belum siap. Ketuk badge status."),
         "t_custom_invalid" to ("Custom size must be 200–4000 px." to "Ukuran kustom harus 200–4000 px."),
         "t_need11" to ("The ADB engine needs Android 11 or newer." to "Mesin ADB butuh Android 11 atau lebih baru."),

@@ -15,6 +15,8 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
@@ -69,6 +71,11 @@ class MainActivity : Activity() {
 
     private val allApps = ArrayList<AppEntry>()
     private lateinit var statusPill: TextView
+    private lateinit var trialStatus: TextView
+    private val trialStatusHandler = Handler(Looper.getMainLooper())
+    private val trialStatusUpdater = object : Runnable {
+        override fun run() { updateTrialStatus(); trialStatusHandler.postDelayed(this, 60_000L) }
+    }
     private lateinit var resultText: TextView
     private lateinit var customRow: LinearLayout
     private lateinit var customW: EditText
@@ -180,6 +187,9 @@ class MainActivity : Activity() {
         super.onResume()
         updateStatus()
         updateBackgroundStatus()
+        updateTrialStatus()
+        trialStatusHandler.removeCallbacks(trialStatusUpdater)
+        trialStatusHandler.post(trialStatusUpdater)
     }
 
     override fun onDestroy() {
@@ -187,6 +197,7 @@ class MainActivity : Activity() {
         Shizuku.removeBinderDeadListener(binderDead)
         Shizuku.removeRequestPermissionResultListener(permResult)
         pulse?.cancel()
+        trialStatusHandler.removeCallbacks(trialStatusUpdater)
         super.onDestroy()
     }
 
@@ -234,6 +245,40 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row2.addView(W.chip(this, "?  " + L.t("help_title")) { showHelp() })
         parent.addView(row2)
+
+        trialStatus = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(C.ACCENT2)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = shape(withAlpha(C.ACCENT2, 0x16), 8)
+            visibility = View.GONE
+        }
+        parent.addView(trialStatus, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            bottomMargin = dp(12)
+        })
+        updateTrialStatus()
+    }
+
+    private fun updateTrialStatus() {
+        if (!::trialStatus.isInitialized) return
+        val isTrial = prefs.getString("license_type", "regular") == "trial"
+        val activated = prefs.getBoolean("license_activated", false)
+        val expiry = prefs.getString("license_expires_at", null)
+        val end = expiry?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+        if (!isTrial || !activated || end == null) {
+            trialStatus.visibility = View.GONE
+            return
+        }
+        val remaining = (end - System.currentTimeMillis()).coerceAtLeast(0L) / 1000L
+        val days = remaining / 86400L
+        val hours = (remaining % 86400L) / 3600L
+        val minutes = (remaining % 3600L) / 60L
+        trialStatus.text = if (L.lang == "id")
+            "TRIAL TERSISA  •  ${days}h ${hours}j ${minutes}m"
+        else
+            "TRIAL REMAINING  •  ${days}d ${hours}h ${minutes}m"
+        trialStatus.visibility = View.VISIBLE
     }
 
     private fun buildDisplaySection(parent: LinearLayout) {

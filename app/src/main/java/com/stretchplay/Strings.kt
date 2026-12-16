@@ -35,6 +35,9 @@ object L {
         "battery_settings_fail" to ("Could not open battery settings on this device." to "Tidak dapat membuka pengaturan baterai di perangkat ini."),
         "background_note" to ("Choose StretchPlay in the battery settings and set it to Unrestricted / Don't optimize if your device offers that option. Some brands also have separate Auto-start or Background activity controls. This reduces restrictions but cannot prevent Android from stopping the app in every situation." to "Pilih StretchPlay di pengaturan baterai lalu atur ke Tidak dibatasi / Jangan optimalkan jika tersedia. Beberapa merek juga memiliki pengaturan Mulai otomatis atau Aktivitas latar belakang. Ini mengurangi pembatasan, tetapi tidak menjamin Android tidak akan pernah menghentikan aplikasi.");
         "aspect" to ("ASPECT RATIO" to "RASIO LAYAR"),
+        "display_mode" to ("DISPLAY MODE" to "MODE TAMPILAN"),
+        "mode_stretch" to ("Stretch (Fullscreen)" to "Stretch (Layar Penuh)"),
+        "mode_fit" to ("Fit (Black Bar)" to "Fit (Bilah Hitam)"),
         "resolution" to ("RESOLUTION" to "RESOLUSI"),
         "refresh" to ("REFRESH RATE" to "REFRESH RATE"),
         "dpi" to ("DPI" to "DPI"),

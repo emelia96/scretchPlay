@@ -429,6 +429,7 @@ class MainActivity : Activity() {
                 allApps.clear()
                 allApps.addAll(result)
                 rebuildGrid()
+                updateResult()
                 updateDeploy()
             }
         }.start()

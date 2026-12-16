@@ -15,6 +15,7 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -76,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var gridNote: TextView
     private lateinit var deployBtn: TextView
     private lateinit var engineHint: TextView
+    private lateinit var backgroundStatus: TextView
     private lateinit var adbRow: LinearLayout
     private lateinit var preview: CrosshairView
     private var pulse: ObjectAnimator? = null
@@ -125,6 +127,7 @@ class MainActivity : Activity() {
         buildGameSection(content)
         buildEngineSection(content)
         buildOverlaySection(content)
+        buildBackgroundSection(content)
         buildFooter(content)
 
         val scroll = ScrollView(this).apply {
@@ -173,6 +176,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateStatus()
+        updateBackgroundStatus()
     }
 
     override fun onDestroy() {
@@ -360,6 +364,54 @@ class MainActivity : Activity() {
         }
         card.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, dp(130)))
         card.addView(OverlayUi.controls(this, overlay) { preview.apply(overlay) })
+    }
+
+    private fun buildBackgroundSection(parent: LinearLayout) {
+        val card = sectionCard(parent, "05", L.t("sec_background"))
+        backgroundStatus = TextView(this).apply {
+            textSize = 13f
+            setTextColor(C.SUB)
+            setPadding(0, 0, 0, dp(10))
+        }
+        card.addView(backgroundStatus)
+        card.addView(W.cutButton(
+            this,
+            L.t("battery_settings"),
+            withAlpha(C.ACCENT, 0x22),
+            C.ACCENT,
+            C.ACCENT
+        ) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    toast(L.t("battery_settings_fail"))
+                }
+            }
+        })
+        card.addView(TextView(this).apply {
+            text = L.t("background_note")
+            textSize = 11f
+            setTextColor(C.SUB)
+            setLineSpacing(0f, 1.15f)
+            setPadding(0, dp(10), 0, 0)
+        })
+        updateBackgroundStatus()
+    }
+
+    private fun updateBackgroundStatus() {
+        if (!::backgroundStatus.isInitialized) return
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        backgroundStatus.text = if (pm.isIgnoringBatteryOptimizations(packageName)) {
+            L.t("battery_unrestricted")
+        } else {
+            L.t("battery_optimized")
+        }
+        backgroundStatus.setTextColor(
+            if (pm.isIgnoringBatteryOptimizations(packageName)) C.ACCENT2 else C.SUB
+        )
     }
 
     private fun buildFooter(parent: LinearLayout) {

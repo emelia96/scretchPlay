@@ -427,7 +427,7 @@ class MainActivity : Activity() {
             )
             alpha = if (active) 1f else 0.48f
             isEnabled = active
-            contentDescription = if (active) label else "$" + "{label} - " + "L.t(\"coming_soon\")"
+            contentDescription = if (active) label else label + " - " + L.t("coming_soon")
             if (active) setOnClickListener { onClick() }
         }
         tile.addView(TextView(this).apply {

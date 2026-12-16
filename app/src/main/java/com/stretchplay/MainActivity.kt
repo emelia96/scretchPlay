@@ -414,6 +414,49 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun contactTile(mark: String, label: String, brandColor: Int, active: Boolean, onClick: () -> Unit): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            background = CutDrawable(
+                if (active) withAlpha(brandColor, 0x20) else withAlpha(C.FIELD, 0xCC),
+                if (active) withAlpha(brandColor, 0xAA) else C.STROKE,
+                dp(10).toFloat(),
+                dp(1).toFloat()
+            )
+            alpha = if (active) 1f else 0.48f
+            isEnabled = active
+            contentDescription = if (active) label else "$" + "{label} - " + "L.t(\"coming_soon\")"
+            if (active) setOnClickListener { onClick() }
+        }
+        tile.addView(TextView(this).apply {
+            text = mark
+            textSize = if (mark == "f") 27f else 23f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(brandColor)
+        })
+        tile.addView(TextView(this).apply {
+            text = label
+            textSize = 9f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            letterSpacing = 0.04f
+            gravity = Gravity.CENTER
+            setTextColor(if (active) C.TEXT else C.SUB)
+        })
+        return tile
+    }
+
+    private fun openSupportLink(url: String) {
+        try {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            startActivity(Intent.createChooser(viewIntent, L.t("footer_contact")))
+        } catch (_: Exception) {
+            toast(L.t("contact_open_fail"))
+        }
+    }
+
     private fun buildFooter(parent: LinearLayout) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -436,9 +479,18 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(12))
         })
         card.addView(W.label(this, L.t("footer_contact")))
-        card.addView(W.cutButton(this, "FACEBOOK  ·  DEV D", withAlpha(C.ACCENT, 0x22), C.ACCENT, C.ACCENT) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.facebook.com/share/1E1RreNF4L/"))) }
-        })
+        val contactRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        contactRow.addView(contactTile("f", "FACEBOOK", Color.rgb(24, 119, 242), true) {
+            openSupportLink("https://www.facebook.com/share/1E1RreNF4L/")
+        }, LinearLayout.LayoutParams(0, dp(76), 1f).apply { rightMargin = dp(6) })
+        contactRow.addView(contactTile("☎", "WHATSAPP", Color.rgb(37, 211, 102), false) {},
+            LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        contactRow.addView(contactTile("♪", "TIKTOK", Color.rgb(210, 210, 210), false) {},
+            LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(6) })
+        card.addView(contactRow)
         card.addView(TextView(this).apply {
             text = L.t("footer_risk")
             textSize = 11f

@@ -191,9 +191,13 @@ class StretchActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             addView(crossBtn, buttonParams())
             addView(hudBtn, buttonParams())
-            addView(gear, buttonParams())
         }
         root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
+        root.addView(gear, FrameLayout.LayoutParams(dp(42), dp(42)).apply {
+            gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+            setMargins(dp(12), dp(12), dp(12), dp(12))
+        })
+        setupGearDrag()
 
         loading = buildLoading()
         root.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -356,7 +360,19 @@ class StretchActivity : Activity() {
             hlp.gravity = gravityFor(prefs.int(K.HUD_POS, 0))
             hlp.setMargins(dp(10), dp(10), dp(10), dp(10))
         }
-        (bar.layoutParams as FrameLayout.LayoutParams).gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+        (bar.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.BOTTOM or Gravity.START
+        val gxp = prefs.int(K.GEAR_X, -1)
+        val gyp = prefs.int(K.GEAR_Y, -1)
+        val glp = gear.layoutParams as FrameLayout.LayoutParams
+        if (gxp >= 0 && gyp >= 0) {
+            val gx = if (screenW > 0 && gear.width > 0) gxp.coerceIn(0, (screenW - gear.width).coerceAtLeast(0)) else gxp
+            val gy = if (screenH > 0 && gear.height > 0) gyp.coerceIn(0, (screenH - gear.height).coerceAtLeast(0)) else gyp
+            glp.gravity = Gravity.TOP or Gravity.START
+            glp.setMargins(gx, gy, 0, 0)
+        } else {
+            glp.gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+            glp.setMargins(dp(12), dp(12), dp(12), dp(12))
+        }
         val quick = if (prefs.bool(K.QUICK, true)) View.VISIBLE else View.GONE
         crossBtn.visibility = quick
         hudBtn.visibility = quick
@@ -426,6 +442,55 @@ class StretchActivity : Activity() {
                         prefs.set(K.HUD_Y, lp.topMargin)
                         prefs.set(K.HUD_SCREEN_W, rootView.width)
                         prefs.set(K.HUD_SCREEN_H, rootView.height)
+                    }
+                    dragging = false
+                    v.alpha = 1f
+                }
+            }
+            true
+        }
+    }
+
+    /** Long-press and drag the settings button anywhere; its position persists. */
+    private fun setupGearDrag() {
+        var dragging = false
+        var offX = 0f
+        var offY = 0f
+        var startX = 0f
+        var startY = 0f
+        val arm = Runnable {
+            dragging = true
+            gear.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            gear.alpha = 0.7f
+        }
+        gear.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    offX = ev.rawX - v.left
+                    offY = ev.rawY - v.top
+                    startX = ev.rawX
+                    startY = ev.rawY
+                    ui.postDelayed(arm, 400)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        val x = (ev.rawX - offX).toInt().coerceIn(0, (rootView.width - v.width).coerceAtLeast(0))
+                        val y = (ev.rawY - offY).toInt().coerceIn(0, (rootView.height - v.height).coerceAtLeast(0))
+                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        lp.gravity = Gravity.TOP or Gravity.START
+                        lp.setMargins(x, y, 0, 0)
+                        v.layoutParams = lp
+                    } else if (abs(ev.rawX - startX) > dp(10) || abs(ev.rawY - startY) > dp(10)) {
+                        ui.removeCallbacks(arm)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(arm)
+                    if (dragging) {
+                        prefs.set(K.GEAR_X, v.left)
+                        prefs.set(K.GEAR_Y, v.top)
+                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        v.performClick()
                     }
                     dragging = false
                     v.alpha = 1f

@@ -201,6 +201,7 @@ class StretchActivity : Activity() {
             val height = bottom - top
             if (width != oldRight - oldLeft || height != oldBottom - oldTop) {
                 applyOverlay()
+                hud.post { if (!isFinishing && !isDestroyed) applyOverlay() }
             }
         }
         hideBars()

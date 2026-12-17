@@ -139,6 +139,8 @@ object L {
         "color" to ("COLOR" to "WARNA"),
         "hue" to ("HUE" to "NUANSA"),
         "hud" to ("HUD · SYSTEM INFO" to "HUD · INFO SISTEM"),
+        "hud_bg_opacity" to ("HUD BACKGROUND OPACITY" to "OPASITAS LATAR HUD"),
+        "hud_text_color" to ("HUD TEXT COLOR" to "WARNA TEKS HUD"),
         "h_fps" to ("FPS" to "FPS"),
         "h_batt" to ("BATT TEMP" to "SUHU BATERAI"),
         "h_batp" to ("BATTERY" to "BATERAI"),

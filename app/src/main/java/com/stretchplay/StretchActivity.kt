@@ -152,10 +152,13 @@ class StretchActivity : Activity() {
         hud = TextView(this).apply {
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.WHITE)
+            includeFontPadding = false
+            setHorizontallyScrolling(false)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(prefs.int(K.HUD_TEXT_COLOR, Color.WHITE))
             setShadowLayer(3f, 0f, 0f, Color.BLACK)
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = shape(0x88000000.toInt(), 8)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = shape(withAlpha(Color.BLACK, prefs.int(K.HUD_BG_ALPHA, 53).coerceIn(0, 100) * 255 / 100), 8)
             visibility = View.GONE
         }
         root.addView(hud, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
@@ -187,6 +190,13 @@ class StretchActivity : Activity() {
         root.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         setContentView(root)
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val width = right - left
+            val height = bottom - top
+            if (width != oldRight - oldLeft || height != oldBottom - oldTop) {
+                applyOverlay()
+            }
+        }
         hideBars()
         applyOverlay()
 
@@ -276,13 +286,35 @@ class StretchActivity : Activity() {
 
     private fun applyOverlay() {
         cross.apply(prefs)
+        val screenW = rootView.width
+        val screenH = rootView.height
+        val portrait = screenH > screenW
+        hud.maxWidth = if (screenW > 0) (screenW * if (portrait) 0.48f else 0.42f).toInt() else dp(220)
+        hud.textSize = if (portrait) 10f else 11f
+        hud.background = shape(
+            withAlpha(Color.BLACK, prefs.int(K.HUD_BG_ALPHA, 53).coerceIn(0, 100) * 255 / 100),
+            8
+        )
+        hud.setTextColor(prefs.int(K.HUD_TEXT_COLOR, Color.WHITE))
         var hx = prefs.int(K.HUD_X, -1)
         var hy = prefs.int(K.HUD_Y, -1)
         val hlp = hud.layoutParams as FrameLayout.LayoutParams
         if (hx >= 0 && hy >= 0) {
-            if (rootView.width > 0 && hud.width > 0) {
-                hx = hx.coerceIn(0, (rootView.width - hud.width).coerceAtLeast(0))
-                hy = hy.coerceIn(0, (rootView.height - hud.height).coerceAtLeast(0))
+            if (screenW > 0 && screenH > 0) {
+                val oldW = prefs.int(K.HUD_SCREEN_W, screenW)
+                val oldH = prefs.int(K.HUD_SCREEN_H, screenH)
+                if (oldW > 0 && oldH > 0 && (oldW != screenW || oldH != screenH)) {
+                    hx = (hx.toFloat() * screenW / oldW).toInt()
+                    hy = (hy.toFloat() * screenH / oldH).toInt()
+                }
+                if (hud.width > 0 && hud.height > 0) {
+                    hx = hx.coerceIn(0, (screenW - hud.width).coerceAtLeast(0))
+                    hy = hy.coerceIn(0, (screenH - hud.height).coerceAtLeast(0))
+                }
+                prefs.set(K.HUD_X, hx)
+                prefs.set(K.HUD_Y, hy)
+                prefs.set(K.HUD_SCREEN_W, screenW)
+                prefs.set(K.HUD_SCREEN_H, screenH)
             }
             hlp.gravity = Gravity.TOP or Gravity.START
             hlp.setMargins(hx, hy, 0, 0)
@@ -358,6 +390,8 @@ class StretchActivity : Activity() {
                         val lp = v.layoutParams as FrameLayout.LayoutParams
                         prefs.set(K.HUD_X, lp.leftMargin)
                         prefs.set(K.HUD_Y, lp.topMargin)
+                        prefs.set(K.HUD_SCREEN_W, rootView.width)
+                        prefs.set(K.HUD_SCREEN_H, rootView.height)
                     }
                     dragging = false
                     v.alpha = 1f
@@ -475,7 +509,9 @@ class StretchActivity : Activity() {
     private fun buildHud(): String {
         val sb = StringBuilder()
         val bat = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (on(K.H_FPS, true)) sb.append("FPS  ").append(renderer.fps).append("  ${vw}x${vh}\n")
+        if (on(K.H_FPS, true)) {
+            sb.append("FPS  ").append(renderer.fps).append("  ${vw}x${vh}\n")
+        }
         if (on(K.H_BATT, true) || on(K.H_BATP, true)) {
             val temp = (bat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
             val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1

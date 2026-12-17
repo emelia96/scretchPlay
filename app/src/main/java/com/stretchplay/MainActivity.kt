@@ -488,15 +488,16 @@ class MainActivity : Activity() {
     // ---- state ----
 
     private fun currentSize(): Pair<Int, Int>? {
-        if (ratio == "CUSTOM") {
+        val size = if (ratio == "CUSTOM") {
             val w = customW.text.toString().toIntOrNull() ?: return null
             val h = customH.text.toString().toIntOrNull() ?: return null
-            return if (w in 200..4000 && h in 200..4000) w to h else null
+            if (w !in 200..4000 || h !in 200..4000) return null
+            w to h
+        } else {
+            val (rw, rh) = ratio.split(":").map { it.toInt() }
+            val h = if (quality == 0) shortSide else min(quality, shortSide)
+            (h * rw / rh) / 2 * 2 to h
         }
-        val (rw, rh) = ratio.split(":").map { it.toInt() }
-        val h = if (quality == 0) shortSide else min(quality, shortSide)
-        val w = (h * rw / rh) / 2 * 2
-        val size = w to h
         val app = allApps.firstOrNull { it.component == selected }
         return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size
     }

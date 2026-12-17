@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 class GameRenderer(
     private val vw: Int,
     private val vh: Int,
+    private val fitMode: Boolean,
     private val onSurface: (Surface) -> Unit,
     private val onFirstFrame: () -> Unit,
 ) : GLSurfaceView.Renderer, SurfaceTexture.OnFrameAvailableListener {
@@ -79,6 +80,18 @@ class GameRenderer(
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
+        val viewAspect = width.toFloat() / height.coerceAtLeast(1)
+        val contentAspect = vw.toFloat() / vh.coerceAtLeast(1)
+        val sx = if (!fitMode || viewAspect <= contentAspect) 1f else contentAspect / viewAspect
+        val sy = if (!fitMode || viewAspect >= contentAspect) 1f else viewAspect / contentAspect
+        quad.clear()
+        quad.put(floatArrayOf(
+            -sx, -sy, 0f, 0f,
+             sx, -sy, 1f, 0f,
+            -sx,  sy, 0f, 1f,
+             sx,  sy, 1f, 1f
+        ))
+        quad.position(0)
     }
 
     override fun onDrawFrame(gl: GL10?) {

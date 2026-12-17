@@ -380,6 +380,7 @@ class StretchActivity : Activity() {
         hudBtn.alpha = if (prefs.bool(K.HUD_ON, false)) 1f else 0.45f
         hud.requestLayout()
         bar.requestLayout()
+        gear.requestLayout()
         hud.visibility = if (prefs.bool(K.HUD_ON, false)) View.VISIBLE else View.GONE
         if (hud.visibility == View.VISIBLE) hud.text = buildHud()
     }

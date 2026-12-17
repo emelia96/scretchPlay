@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private var selected: String? = null
     private var gamesOnly = true
     private var appOrientation = "LANDSCAPE"
+    private var displayMode = "STRETCH" // STRETCH or FIT
     private lateinit var orientationBox: LinearLayout
     private var engine = "" // "", root, adb, shizuku
     private var rootOk: Boolean? = null
@@ -83,6 +84,7 @@ class MainActivity : Activity() {
     private val qualityChips = ArrayList<Pair<Int, TextView>>()
     private val rateChips = ArrayList<Pair<Int, TextView>>()
     private val dpiChips = ArrayList<Pair<String, TextView>>()
+    private val displayModeChips = ArrayList<Pair<String, TextView>>()
     private val filterChips = ArrayList<Pair<Boolean, TextView>>()
     private val engineChips = ArrayList<Pair<String, TextView>>()
 
@@ -111,6 +113,7 @@ class MainActivity : Activity() {
         selected = prefs.getString("app", null)
         gamesOnly = prefs.getBoolean("gamesOnly", true)
         appOrientation = prefs.getString("appOrientation", "LANDSCAPE") ?: "LANDSCAPE"
+        displayMode = prefs.getString("displayMode", "STRETCH") ?: "STRETCH"
         engine = prefs.getString("engine", "") ?: ""
 
         window.statusBarColor = C.BG
@@ -237,6 +240,13 @@ class MainActivity : Activity() {
         card.addView(chipRow(RATIOS.map { r ->
             val name = if (r == "CUSTOM") L.t("custom") else r
             W.chip(this, name) { ratio = r; refreshChips(); updateResult() }.also { ratioChips.add(r to it) }
+        }))
+
+        card.addView(W.label(this, L.t("display_mode")))
+        card.addView(chipRow(listOf("STRETCH", "FIT").map { mode ->
+            val label = if (mode == "FIT") L.t("mode_fit") else L.t("mode_stretch")
+            W.chip(this, label) { displayMode = mode; prefs.edit().putString("displayMode", displayMode).apply(); refreshChips() }
+                .also { displayModeChips.add(mode to it) }
         }))
 
         card.addView(W.label(this, L.t("resolution")))
@@ -518,6 +528,7 @@ class MainActivity : Activity() {
         dpiChips.forEach { (k, v) -> W.style(this, v, k == dpiChoice) }
         filterChips.forEach { (k, v) -> W.style(this, v, k == gamesOnly) }
         engineChips.forEach { (k, v) -> W.style(this, v, k == engine) }
+        displayModeChips.forEach { (k, v) -> W.style(this, v, k == displayMode) }
         customRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
         dpiCustomBox.visibility = if (dpiChoice == "CUSTOM") View.VISIBLE else View.GONE
         adbRow.visibility = if (engine == "adb") View.VISIBLE else View.GONE
@@ -746,6 +757,7 @@ class MainActivity : Activity() {
             .putString("ratio", ratio).putInt("quality", quality).putInt("rate", rate)
             .putString("dpiChoice", dpiChoice).putInt("dpiCustom", dpiCustom)
             .putString("app", comp).putBoolean("gamesOnly", gamesOnly)
+            .putString("appOrientation", appOrientation).putString("displayMode", displayMode)
             .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
             .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
             .apply()
@@ -1104,6 +1116,7 @@ class MainActivity : Activity() {
                 .putExtra(StretchActivity.EXTRA_ENGINE, engine)
                 .putExtra(StretchActivity.EXTRA_IS_GAME, allApps.firstOrNull { it.component == comp }?.game ?: true)
                 .putExtra(StretchActivity.EXTRA_ORIENTATION, appOrientation)
+                .putExtra(StretchActivity.EXTRA_DISPLAY_MODE, displayMode)
         )
     }
 

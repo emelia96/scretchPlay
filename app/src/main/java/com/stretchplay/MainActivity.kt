@@ -869,14 +869,7 @@ class MainActivity : Activity() {
                     input.error = if (L.lang == "id") "License Key wajib diisi" else "License Key is required"
                     return@setOnClickListener
                 }
-                val verify: ( (Boolean, String) -> Unit ) -> Unit = { callback ->
-                    if (key == savedKey.trim() && savedKey.isNotBlank()) {
-                        validateLicense(key, callback)
-                    } else {
-                        activateLicense(key, callback)
-                    }
-                }
-                verify { ok, message ->
+                val onVerified: (Boolean, String) -> Unit = { ok, message ->
                     if (ok) {
                         prefs.edit().putString("license_key", key).apply()
                         dialog.dismiss()
@@ -884,6 +877,11 @@ class MainActivity : Activity() {
                     } else {
                         toast(message)
                     }
+                }
+                if (key == savedKey.trim() && savedKey.isNotBlank()) {
+                    validateLicense(key, onVerified)
+                } else {
+                    activateLicense(key, onVerified)
                 }
             }
         }

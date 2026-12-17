@@ -165,6 +165,7 @@ class MainActivity : Activity() {
         Shizuku.addRequestPermissionResultListener(permResult)
         loadApps()
         if (engine == "root") checkRoot()
+        validateSavedLicenseSilently()
     }
 
     override fun onResume() {
@@ -868,7 +869,14 @@ class MainActivity : Activity() {
                     input.error = if (L.lang == "id") "License Key wajib diisi" else "License Key is required"
                     return@setOnClickListener
                 }
-                activateLicense(key) { ok, message ->
+                val verify: ( (Boolean, String) -> Unit ) -> Unit = { callback ->
+                    if (key == savedKey.trim() && savedKey.isNotBlank()) {
+                        validateLicense(key, callback)
+                    } else {
+                        activateLicense(key, callback)
+                    }
+                }
+                verify { ok, message ->
                     if (ok) {
                         prefs.edit().putString("license_key", key).apply()
                         dialog.dismiss()
@@ -965,7 +973,47 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    // Silent best-effort check on app launch. The result is deliberately not shown;
+    // Deploy always performs a fresh server validation before starting StretchActivity.
+    private fun validateSavedLicenseSilently() {
+        val key = prefs.getString("license_key", "")?.trim().orEmpty()
+        if (key.isBlank()) return
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$LICENSE_API/validate").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val payload = JSONObject()
+                    .put("license_key", key)
+                    .put("device_id", licenseDeviceId())
+                    .toString()
+                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                stream?.use { it.readBytes() }
+            } catch (_: Exception) {
+                // No UI or local validity cache: Deploy must verify with the server.
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }
+
     private fun activateLicense(key: String, done: (Boolean, String) -> Unit) {
+        checkLicense(key, "activate", done)
+    }
+
+    private fun validateLicense(key: String, done: (Boolean, String) -> Unit) {
+        checkLicense(key, "validate", done)
+    }
+
+    private fun checkLicense(key: String, endpoint: String, done: (Boolean, String) -> Unit) {
         val progress = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(if (L.lang == "id") "Memeriksa Lisensi" else "Checking License")
             .setMessage(if (L.lang == "id") "Menghubungi server lisensi..." else "Contacting license server...")
@@ -978,7 +1026,7 @@ class MainActivity : Activity() {
             var message = if (L.lang == "id") "Tidak dapat menghubungi server lisensi" else "Unable to contact license server"
             var connection: HttpURLConnection? = null
             try {
-                connection = (URL("$LICENSE_API/activate").openConnection() as HttpURLConnection).apply {
+                connection = (URL("$LICENSE_API/$endpoint").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 12000
                     readTimeout = 12000
@@ -995,19 +1043,33 @@ class MainActivity : Activity() {
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 val json = JSONObject(response.ifBlank { "{}" })
-                success = code in 200..299 && json.optBoolean("success", false)
-                message = json.optString(
-                    "message",
-                    if (L.lang == "id") "Lisensi ditolak (HTTP $code)" else "License rejected (HTTP $code)"
-                )
+                success = code in 200..299 && if (endpoint == "validate") {
+                    json.optBoolean("valid", false)
+                } else {
+                    json.optBoolean("success", false)
+                }
+                message = if (success) {
+                    json.optString("message", if (L.lang == "id") "Lisensi valid" else "License valid")
+                } else if (endpoint == "validate" && L.lang == "id") {
+                    "License Key sudah tidak aktif, kedaluwarsa, atau tidak cocok dengan perangkat. Silakan hubungi admin."
+                } else if (endpoint == "validate") {
+                    "This License Key is inactive, expired, or bound to another device. Please contact the admin."
+                } else {
+                    json.optString(
+                        "message",
+                        if (L.lang == "id") "Lisensi ditolak (HTTP $code)" else "License rejected (HTTP $code)"
+                    )
+                }
             } catch (_: Exception) {
                 // Keep the user-facing error generic; do not expose network internals.
             } finally {
                 connection?.disconnect()
             }
             runOnUiThread {
-                progress.dismiss()
-                done(success, message)
+                if (!isFinishing && !isDestroyed) {
+                    progress.dismiss()
+                    done(success, message)
+                }
             }
         }.start()
     }

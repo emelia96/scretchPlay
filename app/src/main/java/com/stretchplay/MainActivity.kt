@@ -15,6 +15,9 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -77,6 +80,12 @@ class MainActivity : Activity() {
     private lateinit var gridNote: TextView
     private lateinit var deployBtn: TextView
     private lateinit var engineHint: TextView
+    private lateinit var backgroundStatus: TextView
+    private lateinit var trialStatus: TextView
+    private val trialStatusHandler = Handler(Looper.getMainLooper())
+    private val trialStatusUpdater = object : Runnable {
+        override fun run() { updateTrialStatus(); trialStatusHandler.postDelayed(this, 60_000L) }
+    }
     private lateinit var adbRow: LinearLayout
     private lateinit var preview: CrosshairView
     private var pulse: ObjectAnimator? = null
@@ -128,6 +137,7 @@ class MainActivity : Activity() {
         buildGameSection(content)
         buildEngineSection(content)
         buildOverlaySection(content)
+        buildBackgroundSection(content)
         buildFooter(content)
 
         val scroll = ScrollView(this).apply {
@@ -177,6 +187,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateStatus()
+        updateBackgroundStatus()
+        updateTrialStatus()
+        trialStatusHandler.removeCallbacks(trialStatusUpdater)
+        trialStatusHandler.post(trialStatusUpdater)
     }
 
     override fun onDestroy() {
@@ -184,6 +198,7 @@ class MainActivity : Activity() {
         Shizuku.removeBinderDeadListener(binderDead)
         Shizuku.removeRequestPermissionResultListener(permResult)
         pulse?.cancel()
+        trialStatusHandler.removeCallbacks(trialStatusUpdater)
         super.onDestroy()
     }
 
@@ -231,6 +246,40 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row2.addView(W.chip(this, "?  " + L.t("help_title")) { showHelp() })
         parent.addView(row2)
+
+        trialStatus = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(C.ACCENT2)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = shape(withAlpha(C.ACCENT2, 0x16), 8)
+            visibility = View.GONE
+        }
+        parent.addView(trialStatus, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            bottomMargin = dp(12)
+        })
+        updateTrialStatus()
+    }
+
+    private fun updateTrialStatus() {
+        if (!::trialStatus.isInitialized) return
+        val isTrial = prefs.getString("license_type", "regular") == "trial"
+        val activated = prefs.getBoolean("license_activated", false)
+        val expiry = prefs.getString("license_expires_at", null)
+        val end = expiry?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+        if (!isTrial || !activated || end == null) {
+            trialStatus.visibility = View.GONE
+            return
+        }
+        val remaining = (end - System.currentTimeMillis()).coerceAtLeast(0L) / 1000L
+        val days = remaining / 86400L
+        val hours = (remaining % 86400L) / 3600L
+        val minutes = (remaining % 3600L) / 60L
+        trialStatus.text = if (L.lang == "id")
+            "TRIAL TERSISA  •  ${days}h ${hours}j ${minutes}m"
+        else
+            "TRIAL REMAINING  •  ${days}d ${hours}h ${minutes}m"
+        trialStatus.visibility = View.VISIBLE
     }
 
     private fun buildDisplaySection(parent: LinearLayout) {
@@ -371,6 +420,49 @@ class MainActivity : Activity() {
         }
         card.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, dp(130)))
         card.addView(OverlayUi.controls(this, overlay) { preview.apply(overlay) })
+    }
+
+    private fun buildBackgroundSection(parent: LinearLayout) {
+        val card = sectionCard(parent, "05", L.t("sec_background"))
+        backgroundStatus = TextView(this).apply {
+            textSize = 13f
+            setTextColor(C.SUB)
+            setPadding(0, 0, 0, dp(10))
+        }
+        card.addView(backgroundStatus)
+        card.addView(W.cutButton(
+            this,
+            L.t("battery_settings"),
+            withAlpha(C.ACCENT, 0x22),
+            C.ACCENT,
+            C.ACCENT
+        ) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    toast(L.t("battery_settings_fail"))
+                }
+            }
+        })
+        card.addView(TextView(this).apply {
+            text = L.t("background_note")
+            textSize = 11f
+            setTextColor(C.SUB)
+            setLineSpacing(0f, 1.15f)
+            setPadding(0, dp(10), 0, 0)
+        })
+        updateBackgroundStatus()
+    }
+
+    private fun updateBackgroundStatus() {
+        if (!::backgroundStatus.isInitialized) return
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        val unrestricted = pm.isIgnoringBatteryOptimizations(packageName)
+        backgroundStatus.text = if (unrestricted) L.t("battery_unrestricted") else L.t("battery_optimized")
+        backgroundStatus.setTextColor(if (unrestricted) C.ACCENT2 else C.SUB)
     }
 
     private fun buildFooter(parent: LinearLayout) {

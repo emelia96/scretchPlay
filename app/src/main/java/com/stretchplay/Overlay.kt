@@ -43,6 +43,8 @@ object K {
     const val HUD_TEXT_COLOR = "hud_text_color"
     const val HUD_X = "hud_x"
     const val HUD_Y = "hud_y"
+    const val HUD_SCREEN_W = "hud_screen_w"
+    const val HUD_SCREEN_H = "hud_screen_h"
     const val QUICK = "quick"
 }
 

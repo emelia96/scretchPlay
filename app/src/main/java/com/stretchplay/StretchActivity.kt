@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.content.pm.ActivityInfo
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -63,6 +64,8 @@ class StretchActivity : Activity() {
     private var vh = 0
     private var dpi = 0
     private var rate = 60
+    private var fitMode = false
+    private var fitTouchActive = false
 
     @Volatile private var service: IBinder? = null
     @Volatile private var displayId = -1
@@ -123,6 +126,12 @@ class StretchActivity : Activity() {
         vh = intent.getIntExtra(EXTRA_HEIGHT, 1080)
         dpi = intent.getIntExtra(EXTRA_DPI, 320)
         rate = intent.getIntExtra(EXTRA_RATE, 60)
+        fitMode = intent.getStringExtra(EXTRA_DISPLAY_MODE) == "FIT"
+        val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
+        val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
+        requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else if (appOrientation == "PORTRAIT") ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
@@ -133,7 +142,7 @@ class StretchActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         rootView = root
 
-        renderer = GameRenderer(vw, vh, { s -> onGlSurface(s) }, { runOnUiThread { hideLoading() } })
+        renderer = GameRenderer(vw, vh, fitMode, { s -> onGlSurface(s) }, { runOnUiThread { hideLoading() } })
         glView = GLSurfaceView(this)
         renderer.glView = glView
         glView.setEGLContextClientVersion(2)
@@ -152,10 +161,13 @@ class StretchActivity : Activity() {
         hud = TextView(this).apply {
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.WHITE)
+            includeFontPadding = false
+            setHorizontallyScrolling(false)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(prefs.int(K.HUD_TEXT_COLOR, Color.WHITE))
             setShadowLayer(3f, 0f, 0f, Color.BLACK)
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = shape(0x88000000.toInt(), 8)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = shape(withAlpha(Color.BLACK, prefs.int(K.HUD_BG_ALPHA, 53).coerceIn(0, 100) * 255 / 100), 8)
             visibility = View.GONE
         }
         root.addView(hud, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
@@ -179,14 +191,26 @@ class StretchActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             addView(crossBtn, buttonParams())
             addView(hudBtn, buttonParams())
-            addView(gear, buttonParams())
         }
         root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
+        root.addView(gear, FrameLayout.LayoutParams(dp(42), dp(42)).apply {
+            gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+            setMargins(dp(12), dp(12), dp(12), dp(12))
+        })
+        setupGearDrag()
 
         loading = buildLoading()
         root.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         setContentView(root)
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val width = right - left
+            val height = bottom - top
+            if (width != oldRight - oldLeft || height != oldBottom - oldTop) {
+                applyOverlay()
+                hud.post { if (!isFinishing && !isDestroyed) applyOverlay() }
+            }
+        }
         hideBars()
         applyOverlay()
 
@@ -255,13 +279,37 @@ class StretchActivity : Activity() {
         val id = displayId
         if (id < 0 || w == 0 || h == 0) return
         val e = MotionEvent.obtain(ev)
-        scale.setScale(vw.toFloat() / w, vh.toFloat() / h)
+        if (fitMode) {
+            val factor = minOf(w.toFloat() / vw.coerceAtLeast(1), h.toFloat() / vh.coerceAtLeast(1))
+            val drawW = vw * factor
+            val drawH = vh * factor
+            val left = (w - drawW) / 2f
+            val top = (h - drawH) / 2f
+            val right = left + drawW
+            val bottom = top + drawH
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                fitTouchActive = ev.x >= left && ev.x <= right && ev.y >= top && ev.y <= bottom
+            }
+            if (!fitTouchActive) {
+                e.recycle()
+                return
+            }
+            val sx = vw.toFloat() / drawW
+            val sy = vh.toFloat() / drawH
+            scale.setValues(floatArrayOf(sx, 0f, -left * sx, 0f, sy, -top * sy, 0f, 0f, 1f))
+        } else {
+            fitTouchActive = true
+            scale.setScale(vw.toFloat() / w, vh.toFloat() / h)
+        }
         e.transform(scale)
         try {
             Proto.inject(b, e, id)
         } catch (_: Throwable) {
         } finally {
             e.recycle()
+            if (fitMode && (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL)) {
+                fitTouchActive = false
+            }
         }
     }
 
@@ -276,13 +324,35 @@ class StretchActivity : Activity() {
 
     private fun applyOverlay() {
         cross.apply(prefs)
+        val screenW = rootView.width
+        val screenH = rootView.height
+        val portrait = screenH > screenW
+        hud.maxWidth = if (screenW > 0) (screenW * if (portrait) 0.48f else 0.42f).toInt() else dp(220)
+        hud.textSize = if (portrait) 10f else 11f
+        hud.background = shape(
+            withAlpha(Color.BLACK, prefs.int(K.HUD_BG_ALPHA, 53).coerceIn(0, 100) * 255 / 100),
+            8
+        )
+        hud.setTextColor(prefs.int(K.HUD_TEXT_COLOR, Color.WHITE))
         var hx = prefs.int(K.HUD_X, -1)
         var hy = prefs.int(K.HUD_Y, -1)
         val hlp = hud.layoutParams as FrameLayout.LayoutParams
         if (hx >= 0 && hy >= 0) {
-            if (rootView.width > 0 && hud.width > 0) {
-                hx = hx.coerceIn(0, (rootView.width - hud.width).coerceAtLeast(0))
-                hy = hy.coerceIn(0, (rootView.height - hud.height).coerceAtLeast(0))
+            if (screenW > 0 && screenH > 0) {
+                val oldW = prefs.int(K.HUD_SCREEN_W, screenW)
+                val oldH = prefs.int(K.HUD_SCREEN_H, screenH)
+                if (oldW > 0 && oldH > 0 && (oldW != screenW || oldH != screenH)) {
+                    hx = (hx.toFloat() * screenW / oldW).toInt()
+                    hy = (hy.toFloat() * screenH / oldH).toInt()
+                }
+                if (hud.width > 0 && hud.height > 0) {
+                    hx = hx.coerceIn(0, (screenW - hud.width).coerceAtLeast(0))
+                    hy = hy.coerceIn(0, (screenH - hud.height).coerceAtLeast(0))
+                }
+                prefs.set(K.HUD_X, hx)
+                prefs.set(K.HUD_Y, hy)
+                prefs.set(K.HUD_SCREEN_W, screenW)
+                prefs.set(K.HUD_SCREEN_H, screenH)
             }
             hlp.gravity = Gravity.TOP or Gravity.START
             hlp.setMargins(hx, hy, 0, 0)
@@ -290,7 +360,19 @@ class StretchActivity : Activity() {
             hlp.gravity = gravityFor(prefs.int(K.HUD_POS, 0))
             hlp.setMargins(dp(10), dp(10), dp(10), dp(10))
         }
-        (bar.layoutParams as FrameLayout.LayoutParams).gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+        (bar.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.BOTTOM or Gravity.START
+        val gxp = prefs.int(K.GEAR_X, -1)
+        val gyp = prefs.int(K.GEAR_Y, -1)
+        val glp = gear.layoutParams as FrameLayout.LayoutParams
+        if (gxp >= 0 && gyp >= 0) {
+            val gx = if (screenW > 0 && gear.width > 0) gxp.coerceIn(0, (screenW - gear.width).coerceAtLeast(0)) else gxp
+            val gy = if (screenH > 0 && gear.height > 0) gyp.coerceIn(0, (screenH - gear.height).coerceAtLeast(0)) else gyp
+            glp.gravity = Gravity.TOP or Gravity.START
+            glp.setMargins(gx, gy, 0, 0)
+        } else {
+            glp.gravity = gravityFor(prefs.int(K.GEAR_POS, 1))
+            glp.setMargins(dp(12), dp(12), dp(12), dp(12))
+        }
         val quick = if (prefs.bool(K.QUICK, true)) View.VISIBLE else View.GONE
         crossBtn.visibility = quick
         hudBtn.visibility = quick
@@ -298,6 +380,7 @@ class StretchActivity : Activity() {
         hudBtn.alpha = if (prefs.bool(K.HUD_ON, false)) 1f else 0.45f
         hud.requestLayout()
         bar.requestLayout()
+        gear.requestLayout()
         hud.visibility = if (prefs.bool(K.HUD_ON, false)) View.VISIBLE else View.GONE
         if (hud.visibility == View.VISIBLE) hud.text = buildHud()
     }
@@ -358,6 +441,57 @@ class StretchActivity : Activity() {
                         val lp = v.layoutParams as FrameLayout.LayoutParams
                         prefs.set(K.HUD_X, lp.leftMargin)
                         prefs.set(K.HUD_Y, lp.topMargin)
+                        prefs.set(K.HUD_SCREEN_W, rootView.width)
+                        prefs.set(K.HUD_SCREEN_H, rootView.height)
+                    }
+                    dragging = false
+                    v.alpha = 1f
+                }
+            }
+            true
+        }
+    }
+
+    /** Long-press and drag the settings button anywhere; its position persists. */
+    private fun setupGearDrag() {
+        var dragging = false
+        var offX = 0f
+        var offY = 0f
+        var startX = 0f
+        var startY = 0f
+        val arm = Runnable {
+            dragging = true
+            gear.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            gear.alpha = 0.7f
+        }
+        gear.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    offX = ev.rawX - v.left
+                    offY = ev.rawY - v.top
+                    startX = ev.rawX
+                    startY = ev.rawY
+                    ui.postDelayed(arm, 400)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        val x = (ev.rawX - offX).toInt().coerceIn(0, (rootView.width - v.width).coerceAtLeast(0))
+                        val y = (ev.rawY - offY).toInt().coerceIn(0, (rootView.height - v.height).coerceAtLeast(0))
+                        val lp = v.layoutParams as FrameLayout.LayoutParams
+                        lp.gravity = Gravity.TOP or Gravity.START
+                        lp.setMargins(x, y, 0, 0)
+                        v.layoutParams = lp
+                    } else if (abs(ev.rawX - startX) > dp(10) || abs(ev.rawY - startY) > dp(10)) {
+                        ui.removeCallbacks(arm)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(arm)
+                    if (dragging) {
+                        prefs.set(K.GEAR_X, v.left)
+                        prefs.set(K.GEAR_Y, v.top)
+                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        v.performClick()
                     }
                     dragging = false
                     v.alpha = 1f
@@ -475,7 +609,9 @@ class StretchActivity : Activity() {
     private fun buildHud(): String {
         val sb = StringBuilder()
         val bat = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (on(K.H_FPS, true)) sb.append("FPS  ").append(renderer.fps).append("  ${vw}x${vh}\n")
+        if (on(K.H_FPS, true)) {
+            sb.append("FPS  ").append(renderer.fps).append("  ${vw}x${vh}\n")
+        }
         if (on(K.H_BATT, true) || on(K.H_BATP, true)) {
             val temp = (bat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
             val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -612,5 +748,8 @@ class StretchActivity : Activity() {
         const val EXTRA_DPI = "dpi"
         const val EXTRA_RATE = "rate"
         const val EXTRA_ENGINE = "engine"
+        const val EXTRA_IS_GAME = "is_game"
+        const val EXTRA_ORIENTATION = "orientation"
+        const val EXTRA_DISPLAY_MODE = "display_mode"
     }
 }

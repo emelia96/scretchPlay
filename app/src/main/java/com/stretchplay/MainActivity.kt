@@ -15,6 +15,9 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -60,6 +63,9 @@ class MainActivity : Activity() {
     private var dpiCustom = 400
     private var selected: String? = null
     private var gamesOnly = true
+    private var appOrientation = "LANDSCAPE"
+    private var displayMode = "STRETCH" // STRETCH or FIT
+    private lateinit var orientationBox: LinearLayout
     private var engine = "" // "", root, adb, shizuku
     private var rootOk: Boolean? = null
 
@@ -74,6 +80,12 @@ class MainActivity : Activity() {
     private lateinit var gridNote: TextView
     private lateinit var deployBtn: TextView
     private lateinit var engineHint: TextView
+    private lateinit var backgroundStatus: TextView
+    private lateinit var trialStatus: TextView
+    private val trialStatusHandler = Handler(Looper.getMainLooper())
+    private val trialStatusUpdater = object : Runnable {
+        override fun run() { updateTrialStatus(); trialStatusHandler.postDelayed(this, 60_000L) }
+    }
     private lateinit var adbRow: LinearLayout
     private lateinit var preview: CrosshairView
     private var pulse: ObjectAnimator? = null
@@ -81,6 +93,7 @@ class MainActivity : Activity() {
     private val qualityChips = ArrayList<Pair<Int, TextView>>()
     private val rateChips = ArrayList<Pair<Int, TextView>>()
     private val dpiChips = ArrayList<Pair<String, TextView>>()
+    private val displayModeChips = ArrayList<Pair<String, TextView>>()
     private val filterChips = ArrayList<Pair<Boolean, TextView>>()
     private val engineChips = ArrayList<Pair<String, TextView>>()
 
@@ -108,6 +121,8 @@ class MainActivity : Activity() {
         dpiCustom = prefs.getInt("dpiCustom", 400)
         selected = prefs.getString("app", null)
         gamesOnly = prefs.getBoolean("gamesOnly", true)
+        appOrientation = prefs.getString("appOrientation", "LANDSCAPE") ?: "LANDSCAPE"
+        displayMode = prefs.getString("displayMode", "STRETCH") ?: "STRETCH"
         engine = prefs.getString("engine", "") ?: ""
 
         window.statusBarColor = C.BG
@@ -122,6 +137,7 @@ class MainActivity : Activity() {
         buildGameSection(content)
         buildEngineSection(content)
         buildOverlaySection(content)
+        buildBackgroundSection(content)
         buildFooter(content)
 
         val scroll = ScrollView(this).apply {
@@ -171,6 +187,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateStatus()
+        updateBackgroundStatus()
+        updateTrialStatus()
+        trialStatusHandler.removeCallbacks(trialStatusUpdater)
+        trialStatusHandler.post(trialStatusUpdater)
     }
 
     override fun onDestroy() {
@@ -178,6 +198,7 @@ class MainActivity : Activity() {
         Shizuku.removeBinderDeadListener(binderDead)
         Shizuku.removeRequestPermissionResultListener(permResult)
         pulse?.cancel()
+        trialStatusHandler.removeCallbacks(trialStatusUpdater)
         super.onDestroy()
     }
 
@@ -225,6 +246,40 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row2.addView(W.chip(this, "?  " + L.t("help_title")) { showHelp() })
         parent.addView(row2)
+
+        trialStatus = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(C.ACCENT2)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = shape(withAlpha(C.ACCENT2, 0x16), 8)
+            visibility = View.GONE
+        }
+        parent.addView(trialStatus, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            bottomMargin = dp(12)
+        })
+        updateTrialStatus()
+    }
+
+    private fun updateTrialStatus() {
+        if (!::trialStatus.isInitialized) return
+        val isTrial = prefs.getString("license_type", "regular") == "trial"
+        val activated = prefs.getBoolean("license_activated", false)
+        val expiry = prefs.getString("license_expires_at", null)
+        val end = expiry?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+        if (!isTrial || !activated || end == null) {
+            trialStatus.visibility = View.GONE
+            return
+        }
+        val remaining = (end - System.currentTimeMillis()).coerceAtLeast(0L) / 1000L
+        val days = remaining / 86400L
+        val hours = (remaining % 86400L) / 3600L
+        val minutes = (remaining % 3600L) / 60L
+        trialStatus.text = if (L.lang == "id")
+            "TRIAL TERSISA  •  ${days}h ${hours}j ${minutes}m"
+        else
+            "TRIAL REMAINING  •  ${days}d ${hours}h ${minutes}m"
+        trialStatus.visibility = View.VISIBLE
     }
 
     private fun buildDisplaySection(parent: LinearLayout) {
@@ -234,6 +289,13 @@ class MainActivity : Activity() {
         card.addView(chipRow(RATIOS.map { r ->
             val name = if (r == "CUSTOM") L.t("custom") else r
             W.chip(this, name) { ratio = r; refreshChips(); updateResult() }.also { ratioChips.add(r to it) }
+        }))
+
+        card.addView(W.label(this, L.t("display_mode")))
+        card.addView(chipRow(listOf("STRETCH", "FIT").map { mode ->
+            val label = if (mode == "FIT") L.t("mode_fit") else L.t("mode_stretch")
+            W.chip(this, label) { displayMode = mode; prefs.edit().putString("displayMode", displayMode).apply(); refreshChips() }
+                .also { displayModeChips.add(mode to it) }
         }))
 
         card.addView(W.label(this, L.t("resolution")))
@@ -309,6 +371,14 @@ class MainActivity : Activity() {
         card.addView(gridNote)
         appGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         card.addView(appGrid, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        orientationBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        orientationBox.addView(W.label(this, L.t("app_orientation")))
+        orientationBox.addView(W.group(this, listOf(L.t("landscape"), L.t("portrait")), if (appOrientation == "PORTRAIT") 1 else 0) { i ->
+            appOrientation = if (i == 1) "PORTRAIT" else "LANDSCAPE"
+            prefs.edit().putString("appOrientation", appOrientation).apply()
+            updateResult()
+        })
+        card.addView(orientationBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
     }
 
     private fun buildEngineSection(parent: LinearLayout) {
@@ -350,6 +420,49 @@ class MainActivity : Activity() {
         }
         card.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, dp(130)))
         card.addView(OverlayUi.controls(this, overlay) { preview.apply(overlay) })
+    }
+
+    private fun buildBackgroundSection(parent: LinearLayout) {
+        val card = sectionCard(parent, "05", L.t("sec_background"))
+        backgroundStatus = TextView(this).apply {
+            textSize = 13f
+            setTextColor(C.SUB)
+            setPadding(0, 0, 0, dp(10))
+        }
+        card.addView(backgroundStatus)
+        card.addView(W.cutButton(
+            this,
+            L.t("battery_settings"),
+            withAlpha(C.ACCENT, 0x22),
+            C.ACCENT,
+            C.ACCENT
+        ) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    toast(L.t("battery_settings_fail"))
+                }
+            }
+        })
+        card.addView(TextView(this).apply {
+            text = L.t("background_note")
+            textSize = 11f
+            setTextColor(C.SUB)
+            setLineSpacing(0f, 1.15f)
+            setPadding(0, dp(10), 0, 0)
+        })
+        updateBackgroundStatus()
+    }
+
+    private fun updateBackgroundStatus() {
+        if (!::backgroundStatus.isInitialized) return
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        val unrestricted = pm.isIgnoringBatteryOptimizations(packageName)
+        backgroundStatus.text = if (unrestricted) L.t("battery_unrestricted") else L.t("battery_optimized")
+        backgroundStatus.setTextColor(if (unrestricted) C.ACCENT2 else C.SUB)
     }
 
     private fun buildFooter(parent: LinearLayout) {
@@ -439,6 +552,12 @@ class MainActivity : Activity() {
             repeat(COLUMNS - rowApps.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
             appGrid.addView(row)
         }
+        updateOrientationUi()
+    }
+
+    private fun updateOrientationUi() {
+        val app = allApps.firstOrNull { it.component == selected }
+        orientationBox.visibility = if (app != null && !app.game) View.VISIBLE else View.GONE
     }
 
     private fun appCell(app: AppEntry): View {
@@ -462,6 +581,7 @@ class MainActivity : Activity() {
                 it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 selected = app.component
                 rebuildGrid()
+                updateResult()
                 updateDeploy()
             }
         }
@@ -470,15 +590,18 @@ class MainActivity : Activity() {
     // ---- state ----
 
     private fun currentSize(): Pair<Int, Int>? {
-        if (ratio == "CUSTOM") {
+        val size = if (ratio == "CUSTOM") {
             val w = customW.text.toString().toIntOrNull() ?: return null
             val h = customH.text.toString().toIntOrNull() ?: return null
-            return if (w in 200..4000 && h in 200..4000) w to h else null
+            if (w !in 200..4000 || h !in 200..4000) return null
+            w to h
+        } else {
+            val (rw, rh) = ratio.split(":").map { it.toInt() }
+            val h = if (quality == 0) shortSide else min(quality, shortSide)
+            (h * rw / rh) / 2 * 2 to h
         }
-        val (rw, rh) = ratio.split(":").map { it.toInt() }
-        val h = if (quality == 0) shortSide else min(quality, shortSide)
-        val w = (h * rw / rh) / 2 * 2
-        return w to h
+        val app = allApps.firstOrNull { it.component == selected }
+        return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size
     }
 
     private fun currentDpi(h: Int): Int = when (dpiChoice) {
@@ -497,6 +620,7 @@ class MainActivity : Activity() {
         dpiChips.forEach { (k, v) -> W.style(this, v, k == dpiChoice) }
         filterChips.forEach { (k, v) -> W.style(this, v, k == gamesOnly) }
         engineChips.forEach { (k, v) -> W.style(this, v, k == engine) }
+        displayModeChips.forEach { (k, v) -> W.style(this, v, k == displayMode) }
         customRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
         dpiCustomBox.visibility = if (dpiChoice == "CUSTOM") View.VISIBLE else View.GONE
         adbRow.visibility = if (engine == "adb") View.VISIBLE else View.GONE
@@ -725,6 +849,7 @@ class MainActivity : Activity() {
             .putString("ratio", ratio).putInt("quality", quality).putInt("rate", rate)
             .putString("dpiChoice", dpiChoice).putInt("dpiCustom", dpiCustom)
             .putString("app", comp).putBoolean("gamesOnly", gamesOnly)
+            .putString("appOrientation", appOrientation).putString("displayMode", displayMode)
             .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
             .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
             .apply()
@@ -872,6 +997,7 @@ class MainActivity : Activity() {
                 val onVerified: (Boolean, String) -> Unit = { ok, message ->
                     if (ok) {
                         prefs.edit().putString("license_key", key).apply()
+                        updateTrialStatus()
                         dialog.dismiss()
                         launchStretch(comp, size)
                     } else {
@@ -1022,6 +1148,9 @@ class MainActivity : Activity() {
         Thread {
             var success = false
             var message = if (L.lang == "id") "Tidak dapat menghubungi server lisensi" else "Unable to contact license server"
+            var expiryValue: String? = null
+            var licenseType = "regular"
+            var activatedAt = ""
             var connection: HttpURLConnection? = null
             try {
                 connection = (URL("$LICENSE_API/$endpoint").openConnection() as HttpURLConnection).apply {
@@ -1045,6 +1174,18 @@ class MainActivity : Activity() {
                     json.optBoolean("valid", false)
                 } else {
                     json.optBoolean("success", false)
+                }
+                if (success) {
+                    expiryValue = json.optString("expires_at", "").takeIf { it.isNotBlank() && it != "null" }
+                    licenseType = json.optString("license_type", "regular")
+                    activatedAt = json.optString("activated_at", "")
+                    prefs.edit()
+                        .putBoolean("license_activated", true)
+                        .putLong("license_last_check", System.currentTimeMillis())
+                        .putString("license_expires_at", expiryValue)
+                        .putString("license_type", licenseType)
+                        .putString("license_activated_at", activatedAt)
+                        .apply()
                 }
                 message = if (success) {
                     json.optString("message", if (L.lang == "id") "Lisensi valid" else "License valid")
@@ -1081,6 +1222,9 @@ class MainActivity : Activity() {
                 .putExtra(StretchActivity.EXTRA_DPI, currentDpi(size.second))
                 .putExtra(StretchActivity.EXTRA_RATE, rate)
                 .putExtra(StretchActivity.EXTRA_ENGINE, engine)
+                .putExtra(StretchActivity.EXTRA_IS_GAME, allApps.firstOrNull { it.component == comp }?.game ?: true)
+                .putExtra(StretchActivity.EXTRA_ORIENTATION, appOrientation)
+                .putExtra(StretchActivity.EXTRA_DISPLAY_MODE, displayMode)
         )
     }
 

@@ -997,6 +997,7 @@ class MainActivity : Activity() {
                 val onVerified: (Boolean, String) -> Unit = { ok, message ->
                     if (ok) {
                         prefs.edit().putString("license_key", key).apply()
+                        updateTrialStatus()
                         dialog.dismiss()
                         launchStretch(comp, size)
                     } else {
@@ -1147,6 +1148,9 @@ class MainActivity : Activity() {
         Thread {
             var success = false
             var message = if (L.lang == "id") "Tidak dapat menghubungi server lisensi" else "Unable to contact license server"
+            var expiryValue: String? = null
+            var licenseType = "regular"
+            var activatedAt = ""
             var connection: HttpURLConnection? = null
             try {
                 connection = (URL("$LICENSE_API/$endpoint").openConnection() as HttpURLConnection).apply {
@@ -1170,6 +1174,18 @@ class MainActivity : Activity() {
                     json.optBoolean("valid", false)
                 } else {
                     json.optBoolean("success", false)
+                }
+                if (success) {
+                    expiryValue = json.optString("expires_at", "").takeIf { it.isNotBlank() && it != "null" }
+                    licenseType = json.optString("license_type", "regular")
+                    activatedAt = json.optString("activated_at", "")
+                    prefs.edit()
+                        .putBoolean("license_activated", true)
+                        .putLong("license_last_check", System.currentTimeMillis())
+                        .putString("license_expires_at", expiryValue)
+                        .putString("license_type", licenseType)
+                        .putString("license_activated_at", activatedAt)
+                        .apply()
                 }
                 message = if (success) {
                     json.optString("message", if (L.lang == "id") "Lisensi valid" else "License valid")

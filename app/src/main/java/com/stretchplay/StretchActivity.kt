@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.content.pm.ActivityInfo
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -123,6 +124,11 @@ class StretchActivity : Activity() {
         vh = intent.getIntExtra(EXTRA_HEIGHT, 1080)
         dpi = intent.getIntExtra(EXTRA_DPI, 320)
         rate = intent.getIntExtra(EXTRA_RATE, 60)
+        val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
+        val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
+        requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else if (appOrientation == "PORTRAIT") ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
@@ -648,5 +654,7 @@ class StretchActivity : Activity() {
         const val EXTRA_DPI = "dpi"
         const val EXTRA_RATE = "rate"
         const val EXTRA_ENGINE = "engine"
+        const val EXTRA_IS_GAME = "is_game"
+        const val EXTRA_ORIENTATION = "orientation"
     }
 }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.stretchplay"
         minSdk = 29
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.0.3"
+        versionCode = 14
+        versionName = "1.0.4"
     }
 
     packaging {

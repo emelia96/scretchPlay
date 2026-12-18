@@ -128,10 +128,8 @@ class StretchActivity : Activity() {
         rate = intent.getIntExtra(EXTRA_RATE, 60)
         fitMode = intent.getStringExtra(EXTRA_DISPLAY_MODE) == "FIT"
         val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
-        val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
         requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else if (appOrientation == "PORTRAIT") ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {

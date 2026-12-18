@@ -988,6 +988,8 @@ class MainActivity : Activity() {
 
     private fun deviceName(): String = (Build.MANUFACTURER + " " + Build.MODEL).trim()
 
+    private fun deviceName(): String = (Build.MANUFACTURER + " " + Build.MODEL).trim()
+
     private fun licenseDeviceId(): String {
         val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
         if (!androidId.isNullOrBlank()) return androidId
@@ -1128,6 +1130,11 @@ class MainActivity : Activity() {
                 val payload = JSONObject()
                     .put("license_key", key)
                     .put("device_id", licenseDeviceId())
+                    .put("device_name", deviceName())
+                    .put("device_manufacturer", Build.MANUFACTURER)
+                    .put("device_model", Build.MODEL)
+                    .put("android_version", Build.VERSION.RELEASE)
+                    .put("app_version", BuildConfig.VERSION_NAME)
                     .toString()
                 connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
@@ -1140,6 +1147,14 @@ class MainActivity : Activity() {
                     json.optBoolean("success", false)
                 }
                 message = if (success) {
+                    val expiryValue = json.optString("expires_at", "").takeIf { it.isNotBlank() && it != "null" }
+                    prefs.edit()
+                        .putBoolean("license_activated", true)
+                        .putLong("license_last_check", System.currentTimeMillis())
+                        .putString("license_expires_at", expiryValue)
+                        .putString("license_type", json.optString("license_type", "regular"))
+                        .putString("license_activated_at", json.optString("activated_at", ""))
+                        .apply()
                     json.optString("message", if (L.lang == "id") "Lisensi valid" else "License valid")
                 } else if (endpoint == "validate" && L.lang == "id") {
                     "License Key sudah tidak aktif, kedaluwarsa, atau tidak cocok dengan perangkat. Silakan hubungi admin."
@@ -1159,6 +1174,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     progress.dismiss()
+                    updateLicenseCountdown()
                     done(success, message)
                 }
             }
@@ -1174,6 +1190,7 @@ class MainActivity : Activity() {
                 .putExtra(StretchActivity.EXTRA_DPI, currentDpi(size.second))
                 .putExtra(StretchActivity.EXTRA_RATE, rate)
                 .putExtra(StretchActivity.EXTRA_ENGINE, engine)
+                .putExtra(StretchActivity.EXTRA_IS_GAME, allApps.firstOrNull { it.component == comp }?.game ?: true)
         )
     }
 

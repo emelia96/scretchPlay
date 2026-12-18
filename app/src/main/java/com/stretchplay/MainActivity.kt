@@ -63,6 +63,9 @@ class MainActivity : Activity() {
     private var dpiCustom = 400
     private var selected: String? = null
     private var gamesOnly = true
+    private var appOrientation = "LANDSCAPE"
+    private var displayMode = "STRETCH" // STRETCH or FIT
+    private lateinit var orientationBox: LinearLayout
     private var engine = "" // "", root, adb, shizuku
     private var rootOk: Boolean? = null
 
@@ -90,6 +93,7 @@ class MainActivity : Activity() {
     private val dpiChips = ArrayList<Pair<String, TextView>>()
     private val filterChips = ArrayList<Pair<Boolean, TextView>>()
     private val engineChips = ArrayList<Pair<String, TextView>>()
+    private val displayModeChips = ArrayList<Pair<String, TextView>>()
 
     private val binderReceived = Shizuku.OnBinderReceivedListener { runOnUiThread { updateStatus() } }
     private val binderDead = Shizuku.OnBinderDeadListener { runOnUiThread { updateStatus() } }
@@ -115,6 +119,8 @@ class MainActivity : Activity() {
         dpiCustom = prefs.getInt("dpiCustom", 400)
         selected = prefs.getString("app", null)
         gamesOnly = prefs.getBoolean("gamesOnly", true)
+        appOrientation = prefs.getString("appOrientation", "LANDSCAPE") ?: "LANDSCAPE"
+        displayMode = prefs.getString("displayMode", "STRETCH") ?: "STRETCH"
         engine = prefs.getString("engine", "") ?: ""
 
         window.statusBarColor = C.BG
@@ -292,6 +298,16 @@ class MainActivity : Activity() {
             W.chip(this, name) { ratio = r; refreshChips(); updateResult() }.also { ratioChips.add(r to it) }
         }))
 
+        card.addView(W.label(this, L.t("display_mode")))
+        card.addView(chipRow(listOf("STRETCH", "FIT").map { mode ->
+            val label = if (mode == "FIT") L.t("mode_fit") else L.t("mode_stretch")
+            W.chip(this, label) {
+                displayMode = mode
+                prefs.edit().putString("displayMode", displayMode).apply()
+                refreshChips()
+            }.also { displayModeChips.add(mode to it) }
+        }))
+
         card.addView(W.label(this, L.t("resolution")))
         card.addView(chipRow(QUALITIES.map { q ->
             W.chip(this, if (q == 0) L.t("native") else "${q}P") { quality = q; refreshChips(); updateResult() }
@@ -365,6 +381,14 @@ class MainActivity : Activity() {
         card.addView(gridNote)
         appGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         card.addView(appGrid, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        orientationBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        orientationBox.addView(W.label(this, L.t("app_orientation")))
+        orientationBox.addView(W.group(this, listOf(L.t("landscape"), L.t("portrait")), if (appOrientation == "PORTRAIT") 1 else 0) { i ->
+            appOrientation = if (i == 1) "PORTRAIT" else "LANDSCAPE"
+            prefs.edit().putString("appOrientation", appOrientation).apply()
+            updateResult()
+        })
+        card.addView(orientationBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
     }
 
     private fun buildEngineSection(parent: LinearLayout) {
@@ -559,6 +583,7 @@ class MainActivity : Activity() {
 
     private fun rebuildGrid() {
         appGrid.removeAllViews()
+        updateOrientationUi()
         var list = if (gamesOnly) allApps.filter { it.game } else allApps
         gridNote.text = if (gamesOnly && list.isEmpty() && allApps.isNotEmpty()) {
             list = allApps
@@ -595,23 +620,32 @@ class MainActivity : Activity() {
                 it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 selected = app.component
                 rebuildGrid()
+                updateResult()
                 updateDeploy()
             }
         }
     }
 
+    private fun updateOrientationUi() {
+        val app = allApps.firstOrNull { it.component == selected }
+        orientationBox.visibility = if (app != null && !app.game) View.VISIBLE else View.GONE
+    }
+
     // ---- state ----
 
     private fun currentSize(): Pair<Int, Int>? {
-        if (ratio == "CUSTOM") {
+        val size = if (ratio == "CUSTOM") {
             val w = customW.text.toString().toIntOrNull() ?: return null
             val h = customH.text.toString().toIntOrNull() ?: return null
-            return if (w in 200..4000 && h in 200..4000) w to h else null
+            if (w !in 200..4000 || h !in 200..4000) return null
+            w to h
+        } else {
+            val (rw, rh) = ratio.split(":").map { it.toInt() }
+            val h = if (quality == 0) shortSide else min(quality, shortSide)
+            (h * rw / rh) / 2 * 2 to h
         }
-        val (rw, rh) = ratio.split(":").map { it.toInt() }
-        val h = if (quality == 0) shortSide else min(quality, shortSide)
-        val w = (h * rw / rh) / 2 * 2
-        return w to h
+        val app = allApps.firstOrNull { it.component == selected }
+        return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size
     }
 
     private fun currentDpi(h: Int): Int = when (dpiChoice) {
@@ -630,6 +664,7 @@ class MainActivity : Activity() {
         dpiChips.forEach { (k, v) -> W.style(this, v, k == dpiChoice) }
         filterChips.forEach { (k, v) -> W.style(this, v, k == gamesOnly) }
         engineChips.forEach { (k, v) -> W.style(this, v, k == engine) }
+        displayModeChips.forEach { (k, v) -> W.style(this, v, k == displayMode) }
         customRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
         dpiCustomBox.visibility = if (dpiChoice == "CUSTOM") View.VISIBLE else View.GONE
         adbRow.visibility = if (engine == "adb") View.VISIBLE else View.GONE
@@ -858,6 +893,8 @@ class MainActivity : Activity() {
             .putString("ratio", ratio).putInt("quality", quality).putInt("rate", rate)
             .putString("dpiChoice", dpiChoice).putInt("dpiCustom", dpiCustom)
             .putString("app", comp).putBoolean("gamesOnly", gamesOnly)
+            .putString("appOrientation", appOrientation)
+            .putString("displayMode", displayMode)
             .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
             .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
             .apply()
@@ -1232,10 +1269,12 @@ class MainActivity : Activity() {
                 .putExtra(StretchActivity.EXTRA_COMPONENT, comp)
                 .putExtra(StretchActivity.EXTRA_WIDTH, size.first)
                 .putExtra(StretchActivity.EXTRA_HEIGHT, size.second)
-                .putExtra(StretchActivity.EXTRA_DPI, currentDpi(size.second))
+                .putExtra(StretchActivity.EXTRA_DPI, currentDpi(min(size.first, size.second)))
                 .putExtra(StretchActivity.EXTRA_RATE, rate)
                 .putExtra(StretchActivity.EXTRA_ENGINE, engine)
                 .putExtra(StretchActivity.EXTRA_IS_GAME, allApps.firstOrNull { it.component == comp }?.game ?: true)
+                .putExtra(StretchActivity.EXTRA_ORIENTATION, appOrientation)
+                .putExtra(StretchActivity.EXTRA_DISPLAY_MODE, displayMode)
         )
     }
 

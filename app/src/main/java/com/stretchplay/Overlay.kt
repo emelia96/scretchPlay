@@ -6,9 +6,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.Gravity
+import android.graphics.Typeface
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
+import android.widget.TextView
 import kotlin.math.max
 
 /** Preference keys for crosshair and HUD. */
@@ -34,6 +37,10 @@ object K {
     const val H_CLOCK = "h_clock"
     const val HUD_POS = "hud_pos"
     const val GEAR_POS = "gear_pos"
+    const val GEAR_X = "gear_x"
+    const val GEAR_Y = "gear_y"
+    const val HUD_BG_ALPHA = "hud_bg_alpha"
+    const val HUD_TEXT_COLOR = "hud_text_color"
     const val HUD_X = "hud_x"
     const val HUD_Y = "hud_y"
     const val QUICK = "quick"
@@ -148,21 +155,20 @@ object OverlayUi {
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         fun sub(text: String) = W.label(ctx, text)
 
-        // ---- crosshair ----
-        box.addView(sub(L.t("crosshair")))
-        box.addView(W.toggle(ctx, L.t("show"), p.bool(K.CROSS_ON, false)) { p.set(K.CROSS_ON, it); onChange() },
+        val crosshairPanel = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        crosshairPanel.addView(W.toggle(ctx, L.t("show"), p.bool(K.CROSS_ON, false)) { p.set(K.CROSS_ON, it); onChange() },
             LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        box.addView(sub(L.t("shape")))
-        box.addView(W.group(ctx, SHAPES, p.int(K.SHAPE, 2)) { p.set(K.SHAPE, it); onChange() })
-        box.addView(W.slider(ctx, L.t("size"), 4, 80, p.int(K.SIZE, 18), "dp") { p.set(K.SIZE, it); onChange() })
-        box.addView(W.slider(ctx, L.t("thick"), 1, 10, p.int(K.THICK, 2), "dp") { p.set(K.THICK, it); onChange() })
-        box.addView(W.slider(ctx, L.t("gap"), 0, 40, p.int(K.GAP, 4), "dp") { p.set(K.GAP, it); onChange() })
-        box.addView(W.slider(ctx, L.t("opacity"), 10, 100, p.int(K.ALPHA, 100), "%") { p.set(K.ALPHA, it); onChange() })
-        box.addView(W.slider(ctx, L.t("offx"), -150, 150, p.int(K.OFFX, 0), "") { p.set(K.OFFX, it); onChange() })
-        box.addView(W.slider(ctx, L.t("offy"), -150, 150, p.int(K.OFFY, 0), "") { p.set(K.OFFY, it); onChange() })
+        crosshairPanel.addView(sub(L.t("shape")))
+        crosshairPanel.addView(W.group(ctx, SHAPES, p.int(K.SHAPE, 2)) { p.set(K.SHAPE, it); onChange() })
+        crosshairPanel.addView(W.slider(ctx, L.t("size"), 4, 80, p.int(K.SIZE, 18), "dp") { p.set(K.SIZE, it); onChange() })
+        crosshairPanel.addView(W.slider(ctx, L.t("thick"), 1, 10, p.int(K.THICK, 2), "dp") { p.set(K.THICK, it); onChange() })
+        crosshairPanel.addView(W.slider(ctx, L.t("gap"), 0, 40, p.int(K.GAP, 4), "dp") { p.set(K.GAP, it); onChange() })
+        crosshairPanel.addView(W.slider(ctx, L.t("opacity"), 10, 100, p.int(K.ALPHA, 100), "%") { p.set(K.ALPHA, it); onChange() })
+        crosshairPanel.addView(W.slider(ctx, L.t("offx"), -150, 150, p.int(K.OFFX, 0), "") { p.set(K.OFFX, it); onChange() })
+        crosshairPanel.addView(W.slider(ctx, L.t("offy"), -150, 150, p.int(K.OFFY, 0), "") { p.set(K.OFFY, it); onChange() })
 
         // ---- colour ----
-        box.addView(sub(L.t("color")))
+        crosshairPanel.addView(sub(L.t("color")))
         val swatches = ArrayList<View>()
         fun styleSwatches() {
             val cur = p.int(K.COLOR, DEFAULT_COLOR)
@@ -183,48 +189,125 @@ object OverlayUi {
             swRow.addView(v, LinearLayout.LayoutParams(ctx.dp(32), ctx.dp(32)).apply { setMargins(0, 0, ctx.dp(10), 0) })
         }
         styleSwatches()
-        box.addView(swRow)
+        crosshairPanel.addView(swRow)
         val hsv = FloatArray(3)
         Color.colorToHSV(p.int(K.COLOR, DEFAULT_COLOR), hsv)
-        box.addView(W.slider(ctx, L.t("hue"), 0, 360, hsv[0].toInt(), "°") { h ->
+        crosshairPanel.addView(W.slider(ctx, L.t("hue"), 0, 360, hsv[0].toInt(), "°") { h ->
             p.set(K.COLOR, Color.HSVToColor(floatArrayOf(h.toFloat(), 1f, 1f)))
             styleSwatches()
             onChange()
         })
 
-        // ---- HUD ----
-        box.addView(sub(L.t("hud")))
-        box.addView(W.toggle(ctx, L.t("show"), p.bool(K.HUD_ON, false)) { p.set(K.HUD_ON, it); onChange() },
+        box.addView(collapsible(ctx, "CROSSHAIR", crosshairPanel))
+
+        val hudPanel = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        hudPanel.addView(W.toggle(ctx, L.t("show"), p.bool(K.HUD_ON, false)) { p.set(K.HUD_ON, it); onChange() },
             LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        hudPanel.addView(W.slider(ctx, L.t("hud_bg_opacity"), 0, 100, p.int(K.HUD_BG_ALPHA, 53), "%") { p.set(K.HUD_BG_ALPHA, it); onChange() })
+        hudPanel.addView(sub(L.t("hud_text_color")))
+        val hudSwatches = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFF2D2D.toInt(), 0xFF00FF66.toInt(), 0xFF00E5FF.toInt(), 0xFFFF2E88.toInt(), 0xFFFFE600.toInt(), 0xFFFF8A00.toInt())
+        val hudSwatchViews = ArrayList<View>()
+        fun styleHudSwatches() {
+            val cur = p.int(K.HUD_TEXT_COLOR, Color.WHITE)
+            hudSwatchViews.forEachIndexed { i, v ->
+                val sel = hudSwatches[i] == cur
+                v.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(hudSwatches[i])
+                    setStroke(ctx.dp(if (sel) 3 else 1), if (sel) Color.WHITE else C.STROKE)
+                }
+            }
+        }
+        val hudSwatchRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        hudSwatches.forEach { col ->
+            val v = View(ctx)
+            v.setOnClickListener { p.set(K.HUD_TEXT_COLOR, col); styleHudSwatches(); onChange() }
+            hudSwatchViews.add(v)
+            hudSwatchRow.addView(v, LinearLayout.LayoutParams(ctx.dp(32), ctx.dp(32)).apply { setMargins(0, 0, ctx.dp(10), 0) })
+        }
+        styleHudSwatches()
+        hudPanel.addView(hudSwatchRow)
         val items = listOf(
             K.H_FPS to "h_fps", K.H_BATT to "h_batt", K.H_BATP to "h_batp", K.H_CUR to "h_cur",
             K.H_RAM to "h_ram", K.H_CPUT to "h_cput", K.H_GPUT to "h_gput", K.H_FREQ to "h_freq", K.H_CLOCK to "h_clock",
         )
         val defaults = setOf(K.H_FPS, K.H_BATT, K.H_BATP, K.H_CPUT)
-        box.addView(Space(ctx, 8))
-        box.addView(W.grid(ctx, items.map { (key, label) ->
+        hudPanel.addView(Space(ctx, 8))
+        hudPanel.addView(W.grid(ctx, items.map { (key, label) ->
             W.toggle(ctx, L.t(label), p.bool(key, key in defaults)) { p.set(key, it); onChange() }
         }, 2))
         val corners = listOf(L.t("tl"), L.t("tr"), L.t("bl"), L.t("br"))
-        box.addView(sub(L.t("hud_pos")))
-        box.addView(W.group(ctx, corners, p.int(K.HUD_POS, 0)) {
+        hudPanel.addView(sub(L.t("hud_pos")))
+        hudPanel.addView(W.group(ctx, corners, p.int(K.HUD_POS, 0)) {
             p.set(K.HUD_POS, it)
             p.set(K.HUD_X, -1)
             p.set(K.HUD_Y, -1)
             onChange()
         })
-        box.addView(W.label(ctx, L.t("hud_drag_hint")).apply { textSize = 10f })
-        box.addView(W.chip(ctx, L.t("hud_reset")) {
+        hudPanel.addView(W.label(ctx, L.t("hud_drag_hint")).apply { textSize = 10f })
+        hudPanel.addView(W.chip(ctx, L.t("hud_reset")) {
             p.set(K.HUD_X, -1)
             p.set(K.HUD_Y, -1)
             onChange()
         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        box.addView(sub(L.t("gear_pos")))
-        box.addView(W.group(ctx, corners, p.int(K.GEAR_POS, 1)) { p.set(K.GEAR_POS, it); onChange() })
-        box.addView(Space(ctx, 10))
-        box.addView(W.toggle(ctx, L.t("quick"), p.bool(K.QUICK, true)) { p.set(K.QUICK, it); onChange() },
+        hudPanel.addView(sub(L.t("gear_pos")))
+        hudPanel.addView(W.group(ctx, corners, p.int(K.GEAR_POS, 1)) {
+            p.set(K.GEAR_POS, it)
+            p.set(K.GEAR_X, -1)
+            p.set(K.GEAR_Y, -1)
+            onChange()
+        })
+        hudPanel.addView(Space(ctx, 10))
+        hudPanel.addView(W.toggle(ctx, L.t("quick"), p.bool(K.QUICK, true)) { p.set(K.QUICK, it); onChange() },
             LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        box.addView(collapsible(ctx, "HUD · SYSTEM INFO", hudPanel))
         return box
+    }
+
+
+    private fun collapsible(ctx: Context, title: String, content: LinearLayout): LinearLayout {
+        val arrow = TextView(ctx).apply {
+            text = "▼"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFF17152F.toInt())
+            gravity = Gravity.CENTER
+        }
+        val heading = TextView(ctx).apply {
+            text = title
+            textSize = 13f
+            letterSpacing = 0.10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(0xFF17152F.toInt())
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(18), 0, ctx.dp(14), 0)
+            background = GradientDrawable().apply {
+                setColor(0xFFE4E3FF.toInt())
+                cornerRadius = ctx.dp(16).toFloat()
+            }
+            addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(arrow, LinearLayout.LayoutParams(ctx.dp(32), WRAP_CONTENT))
+            minimumHeight = ctx.dp(52)
+            isClickable = true
+            isFocusable = true
+        }
+        content.visibility = View.GONE
+        content.setPadding(0, ctx.dp(8), 0, 0)
+        header.setOnClickListener {
+            val expanded = content.visibility != View.VISIBLE
+            content.visibility = if (expanded) View.VISIBLE else View.GONE
+            arrow.text = if (expanded) "▲" else "▼"
+        }
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(content, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            setPadding(0, ctx.dp(6), 0, ctx.dp(8))
+        }
     }
 
     @Suppress("FunctionName")

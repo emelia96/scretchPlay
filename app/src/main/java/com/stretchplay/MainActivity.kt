@@ -15,6 +15,8 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -65,6 +67,9 @@ class MainActivity : Activity() {
 
     private val allApps = ArrayList<AppEntry>()
     private lateinit var statusPill: TextView
+    private lateinit var licenseStatus: TextView
+    private val licenseStatusHandler = Handler(Looper.getMainLooper())
+    private val licenseStatusUpdater = object : Runnable { override fun run() { updateLicenseCountdown(); licenseStatusHandler.postDelayed(this, 60_000L) } }
     private lateinit var resultText: TextView
     private lateinit var customRow: LinearLayout
     private lateinit var customW: EditText
@@ -119,8 +124,8 @@ class MainActivity : Activity() {
         }
         buildHeader(content)
         buildDisplaySection(content)
-        buildGameSection(content)
         buildEngineSection(content)
+        buildGameSection(content)
         buildOverlaySection(content)
         buildFooter(content)
 
@@ -171,6 +176,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateStatus()
+        updateLicenseCountdown()
+        licenseStatusHandler.removeCallbacks(licenseStatusUpdater)
+        licenseStatusHandler.post(licenseStatusUpdater)
     }
 
     override fun onDestroy() {
@@ -178,6 +186,7 @@ class MainActivity : Activity() {
         Shizuku.removeBinderDeadListener(binderDead)
         Shizuku.removeRequestPermissionResultListener(permResult)
         pulse?.cancel()
+        licenseStatusHandler.removeCallbacks(licenseStatusUpdater)
         super.onDestroy()
     }
 
@@ -225,6 +234,49 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row2.addView(W.chip(this, "?  " + L.t("help_title")) { showHelp() })
         parent.addView(row2)
+        licenseStatus = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(C.ACCENT2)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = shape(withAlpha(C.ACCENT2, 0x16), 8)
+            visibility = View.GONE
+        }
+        parent.addView(licenseStatus, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        updateLicenseCountdown()
+    }
+
+    private fun updateLicenseCountdown() {
+        if (!::licenseStatus.isInitialized) return
+        if (prefs.getString("license_key", "").isNullOrBlank() || !prefs.getBoolean("license_activated", false)) {
+            licenseStatus.visibility = View.GONE
+            return
+        }
+        val expiry = prefs.getString("license_expires_at", null)
+        if (expiry.isNullOrBlank()) {
+            licenseStatus.text = if (L.lang == "id") "LICENSE KEY  •  PERMANEN" else "LICENSE KEY  •  PERMANENT"
+            licenseStatus.setTextColor(C.ACCENT2)
+        } else {
+            val end = runCatching { java.time.Instant.parse(expiry).toEpochMilli() }.getOrNull()
+            if (end == null) {
+                licenseStatus.text = if (L.lang == "id") "STATUS KEY  •  PERLU VERIFIKASI" else "KEY STATUS  •  CHECK REQUIRED"
+                licenseStatus.setTextColor(C.SUB)
+            } else {
+                val remaining = end - System.currentTimeMillis()
+                if (remaining <= 0L) {
+                    licenseStatus.text = if (L.lang == "id") "LICENSE KEY  •  KEDALUWARSA" else "LICENSE KEY  •  EXPIRED"
+                    licenseStatus.setTextColor(C.DANGER)
+                } else {
+                    val seconds = remaining / 1000L
+                    val days = seconds / 86400L
+                    val hours = (seconds % 86400L) / 3600L
+                    val minutes = (seconds % 3600L) / 60L
+                    licenseStatus.text = if (L.lang == "id") "SISA MASA KEY  •  ${days}h ${hours}j ${minutes}m" else "KEY TIME LEFT  •  ${days}d ${hours}h ${minutes}m"
+                    licenseStatus.setTextColor(C.ACCENT2)
+                }
+            }
+        }
+        licenseStatus.visibility = View.VISIBLE
     }
 
     private fun buildDisplaySection(parent: LinearLayout) {
@@ -292,7 +344,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildGameSection(parent: LinearLayout) {
-        val card = sectionCard(parent, "02", L.t("sec_game"))
+        val card = sectionCard(parent, "03", L.t("sec_game"))
         card.addView(chipRow(listOf(true, false).map { g ->
             W.chip(this, if (g) L.t("games") else L.t("all_apps")) {
                 gamesOnly = g
@@ -312,7 +364,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildEngineSection(parent: LinearLayout) {
-        val card = sectionCard(parent, "03", L.t("sec_engine"))
+        val card = sectionCard(parent, "02", L.t("sec_engine"))
         card.addView(chipRow(ENGINES.map { e ->
             W.chip(this, e.uppercase()) {
                 engine = e
@@ -352,6 +404,34 @@ class MainActivity : Activity() {
         card.addView(OverlayUi.controls(this, overlay) { preview.apply(overlay) })
     }
 
+    private fun contactTile(mark: String, label: String, brandColor: Int, active: Boolean, onClick: () -> Unit): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            background = CutDrawable(if (active) withAlpha(brandColor, 0x20) else withAlpha(C.FIELD, 0xCC),
+                if (active) withAlpha(brandColor, 0xAA) else C.STROKE, dp(10).toFloat(), dp(1).toFloat())
+            alpha = if (active) 1f else 0.48f
+            isEnabled = active
+            contentDescription = if (active) label else label + " - " + (if (L.lang == "id") "Segera hadir" else "Coming soon")
+            if (active) setOnClickListener { onClick() }
+        }
+        tile.addView(TextView(this).apply {
+            text = mark; textSize = if (mark == "f") 27f else 23f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(brandColor)
+        })
+        tile.addView(TextView(this).apply {
+            text = label; textSize = 9f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            letterSpacing = 0.04f; gravity = Gravity.CENTER; setTextColor(if (active) C.TEXT else C.SUB)
+        })
+        return tile
+    }
+
+    private fun openSupportLink(url: String) {
+        try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(url)), L.t("footer_contact"))) }
+        catch (_: Exception) { toast(if (L.lang == "id") "Tidak dapat membuka tautan. Periksa browser atau koneksi internet." else "Could not open the link. Check your browser or internet connection.") }
+    }
+
     private fun buildFooter(parent: LinearLayout) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -374,9 +454,15 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(12))
         })
         card.addView(W.label(this, L.t("footer_contact")))
-        card.addView(W.cutButton(this, "TELEGRAM  @agustin0_d3ni", withAlpha(C.ACCENT, 0x22), C.ACCENT, C.ACCENT) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/agustin0_d3ni"))) }
-        })
+        val contactRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        contactRow.addView(contactTile("f", "FACEBOOK", Color.rgb(24, 119, 242), true) {
+            openSupportLink("https://www.facebook.com/share/1E1RreNF4L/")
+        }, LinearLayout.LayoutParams(0, dp(76), 1f).apply { rightMargin = dp(6) })
+        contactRow.addView(contactTile("☎", "WHATSAPP", Color.rgb(37, 211, 102), false) {},
+            LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        contactRow.addView(contactTile("♪", "TIKTOK", Color.rgb(210, 210, 210), false) {},
+            LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(6) })
+        card.addView(contactRow)
         card.addView(TextView(this).apply {
             text = L.t("footer_risk")
             textSize = 11f
@@ -900,6 +986,8 @@ class MainActivity : Activity() {
         toast(if (L.lang == "id") "Device ID disalin" else "Device ID copied")
     }
 
+    private fun deviceName(): String = (Build.MANUFACTURER + " " + Build.MODEL).trim()
+
     private fun licenseDeviceId(): String {
         val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
         if (!androidId.isNullOrBlank()) return androidId
@@ -990,6 +1078,11 @@ class MainActivity : Activity() {
                 val payload = JSONObject()
                     .put("license_key", key)
                     .put("device_id", licenseDeviceId())
+                    .put("device_name", deviceName())
+                    .put("device_manufacturer", Build.MANUFACTURER)
+                    .put("device_model", Build.MODEL)
+                    .put("android_version", Build.VERSION.RELEASE)
+                    .put("app_version", BuildConfig.VERSION_NAME)
                     .toString()
                 connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode

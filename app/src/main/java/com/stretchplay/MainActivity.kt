@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
     private val allApps = ArrayList<AppEntry>()
     private lateinit var statusPill: TextView
     private lateinit var licenseStatus: TextView
+    private lateinit var backgroundStatus: TextView
     private val licenseStatusHandler = Handler(Looper.getMainLooper())
     private val licenseStatusUpdater = object : Runnable { override fun run() { updateLicenseCountdown(); licenseStatusHandler.postDelayed(this, 60_000L) } }
     private lateinit var resultText: TextView
@@ -127,6 +129,7 @@ class MainActivity : Activity() {
         buildEngineSection(content)
         buildGameSection(content)
         buildOverlaySection(content)
+        buildBackgroundSection(content)
         buildFooter(content)
 
         val scroll = ScrollView(this).apply {
@@ -176,6 +179,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateStatus()
+        updateBackgroundStatus()
         updateLicenseCountdown()
         licenseStatusHandler.removeCallbacks(licenseStatusUpdater)
         licenseStatusHandler.post(licenseStatusUpdater)
@@ -430,6 +434,49 @@ class MainActivity : Activity() {
     private fun openSupportLink(url: String) {
         try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(url)), L.t("footer_contact"))) }
         catch (_: Exception) { toast(if (L.lang == "id") "Tidak dapat membuka tautan. Periksa browser atau koneksi internet." else "Could not open the link. Check your browser or internet connection.") }
+    }
+
+    private fun buildBackgroundSection(parent: LinearLayout) {
+        val card = sectionCard(parent, "05", L.t("sec_background"))
+        backgroundStatus = TextView(this).apply {
+            textSize = 13f
+            setTextColor(C.SUB)
+            setPadding(0, 0, 0, dp(10))
+        }
+        card.addView(backgroundStatus)
+        card.addView(W.cutButton(
+            this,
+            L.t("battery_settings"),
+            withAlpha(C.ACCENT, 0x22),
+            C.ACCENT,
+            C.ACCENT
+        ) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    toast(L.t("battery_settings_fail"))
+                }
+            }
+        })
+        card.addView(TextView(this).apply {
+            text = L.t("background_note")
+            textSize = 11f
+            setTextColor(C.SUB)
+            setLineSpacing(0f, 1.15f)
+            setPadding(0, dp(10), 0, 0)
+        })
+        updateBackgroundStatus()
+    }
+
+    private fun updateBackgroundStatus() {
+        if (!::backgroundStatus.isInitialized) return
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        val unrestricted = pm.isIgnoringBatteryOptimizations(packageName)
+        backgroundStatus.text = if (unrestricted) L.t("battery_unrestricted") else L.t("battery_optimized")
+        backgroundStatus.setTextColor(if (unrestricted) C.ACCENT2 else C.SUB)
     }
 
     private fun buildFooter(parent: LinearLayout) {

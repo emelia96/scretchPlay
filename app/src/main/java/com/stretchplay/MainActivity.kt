@@ -988,8 +988,6 @@ class MainActivity : Activity() {
 
     private fun deviceName(): String = (Build.MANUFACTURER + " " + Build.MODEL).trim()
 
-    private fun deviceName(): String = (Build.MANUFACTURER + " " + Build.MODEL).trim()
-
     private fun licenseDeviceId(): String {
         val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
         if (!androidId.isNullOrBlank()) return androidId

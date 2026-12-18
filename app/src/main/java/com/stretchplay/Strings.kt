@@ -74,7 +74,7 @@ object L {
         "st_shiz_grant" to ("● TAP TO GRANT" to "● KETUK UNTUK IZIN"),
         "st_shiz_ok" to ("● SHIZUKU READY" to "● SHIZUKU SIAP"),
         "st_error" to ("● ERROR" to "● ERROR"),
-        "t_choose_engine" to ("Choose an engine first (section 03)." to "Pilih mesin dulu (bagian 03)."),
+        "t_choose_engine" to ("Choose an engine first (section 02)." to "Pilih mesin dulu (bagian 02)."),
         "t_pick_game" to ("Select an app first." to "Pilih aplikasi dulu."),
         "t_not_ready" to ("Engine is not ready. Tap the status badge." to "Mesin belum siap. Ketuk badge status."),
         "t_custom_invalid" to ("Custom size must be 200–4000 px." to "Ukuran kustom harus 200–4000 px."),

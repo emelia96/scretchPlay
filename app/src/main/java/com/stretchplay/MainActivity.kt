@@ -409,9 +409,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(4), dp(8), dp(4), dp(8))
-            background = CutDrawable(if (active) withAlpha(brandColor, 0x20) else withAlpha(C.FIELD, 0xCC),
-                if (active) withAlpha(brandColor, 0xAA) else C.STROKE, dp(10).toFloat(), dp(1).toFloat())
-            alpha = if (active) 1f else 0.48f
+            background = CutDrawable(withAlpha(brandColor, if (active) 0x28 else 0x18),
+                withAlpha(brandColor, if (active) 0xAA else 0x66), dp(10).toFloat(), dp(1).toFloat())
+            alpha = if (active) 1f else 0.72f
             isEnabled = active
             contentDescription = if (active) label else label + " - " + (if (L.lang == "id") "Segera hadir" else "Coming soon")
             if (active) setOnClickListener { onClick() }
@@ -422,7 +422,7 @@ class MainActivity : Activity() {
         })
         tile.addView(TextView(this).apply {
             text = label; textSize = 9f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            letterSpacing = 0.04f; gravity = Gravity.CENTER; setTextColor(if (active) C.TEXT else C.SUB)
+            letterSpacing = 0.04f; gravity = Gravity.CENTER; setTextColor(if (active) C.TEXT else brandColor)
         })
         return tile
     }

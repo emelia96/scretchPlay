@@ -715,7 +715,12 @@ class StretchActivity : Activity() {
         ui.removeCallbacks(hudTick)
         val b = service
         if (displayId >= 0 && b != null) runCatching { Proto.setSurface(b, null) }
-        if (renderBackend != "VULKAN" && ::glView.isInitialized) glView.onPause()
+        if (renderBackend == "VULKAN") {
+            vulkanReady = false
+            worker.execute { VulkanNative.destroy() }
+        } else if (::glView.isInitialized) {
+            glView.onPause()
+        }
         super.onPause()
     }
 
@@ -740,7 +745,7 @@ class StretchActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (!::engine.isInitialized || !::renderer.isInitialized) {
+        if (!::engine.isInitialized) {
             super.onDestroy()
             return
         }

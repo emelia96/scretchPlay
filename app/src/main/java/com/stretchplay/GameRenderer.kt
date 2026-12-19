@@ -146,8 +146,22 @@ class GameRenderer(
     }
 
     private fun buildProgram(): Int {
-        val vs = compile(GLES20.GL_VERTEX_SHADER, VS)
-        val fs = compile(GLES20.GL_FRAGMENT_SHADER, FS)
+        // Prefer high precision for texture coordinates when the GLES 2.0 driver supports it.
+        // Keep mediump as a compatibility fallback for older GPUs.
+        val range = IntArray(2)
+        val precision = IntArray(1)
+        val supportsFragmentHighp = runCatching {
+            GLES20.glGetShaderPrecisionFormat(
+                GLES20.GL_FRAGMENT_SHADER,
+                GLES20.GL_HIGH_FLOAT,
+                range, 0,
+                precision, 0
+            )
+            precision[0] > 0
+        }.getOrDefault(false)
+        val shaderPrecision = if (supportsFragmentHighp) "highp" else "mediump"
+        val vs = compile(GLES20.GL_VERTEX_SHADER, VS.replace("PRECISION", shaderPrecision))
+        val fs = compile(GLES20.GL_FRAGMENT_SHADER, FS.replace("PRECISION", shaderPrecision))
         val p = GLES20.glCreateProgram()
         GLES20.glAttachShader(p, vs)
         GLES20.glAttachShader(p, fs)
@@ -164,10 +178,11 @@ class GameRenderer(
 
     companion object {
         private const val VS = """
+            precision PRECISION float;
             attribute vec4 aPos;
             attribute vec2 aTex;
             uniform mat4 uMtx;
-            varying vec2 vTex;
+            varying PRECISION vec2 vTex;
             void main() {
                 gl_Position = aPos;
                 vTex = (uMtx * vec4(aTex, 0.0, 1.0)).xy;
@@ -175,7 +190,7 @@ class GameRenderer(
         """
         private const val FS = """
             #extension GL_OES_EGL_image_external : require
-            precision mediump float;
+            precision PRECISION float;
             varying vec2 vTex;
             uniform samplerExternalOES sTex;
             void main() {

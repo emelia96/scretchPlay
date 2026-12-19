@@ -804,9 +804,15 @@ class MainActivity : Activity() {
             }
             else -> quality.coerceAtLeast(2)
         }
-        val h = shortEdge.coerceAtLeast(2)
-        val width = ((h.toLong() * rw / rh).toInt() / 2 * 2).coerceAtLeast(2)
-        val height = (h / 2 * 2).coerceAtLeast(2)
+        val width: Int
+        val height: Int
+        if (rw >= rh) {
+            height = (shortEdge / 2 * 2).coerceAtLeast(2)
+            width = ((height.toLong() * rw / rh).toInt() / 2 * 2).coerceAtLeast(2)
+        } else {
+            width = (shortEdge / 2 * 2).coerceAtLeast(2)
+            height = ((width.toLong() * rh / rw).toInt() / 2 * 2).coerceAtLeast(2)
+        }
         if (width !in 2..8192 || height !in 2..8192) return null
         val size = width to height
         val app = allApps.firstOrNull { it.component == selected }
@@ -847,7 +853,7 @@ class MainActivity : Activity() {
             resultText.text = L.t("invalid_size")
             resultText.setTextColor(C.DANGER)
         } else {
-            resultText.text = "${size.first} × ${size.second} · ${rate}HZ · ${currentDpi(size.second)} DPI"
+            resultText.text = "${size.first} × ${size.second} · ${rate}HZ · ${currentDpi(min(size.first, size.second))} DPI"
             resultText.setTextColor(C.TEXT)
         }
     }

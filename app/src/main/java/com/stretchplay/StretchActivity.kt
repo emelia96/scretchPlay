@@ -136,7 +136,7 @@ class StretchActivity : Activity() {
         rate = intent.getIntExtra(EXTRA_RATE, 60)
         fitMode = intent.getStringExtra(EXTRA_DISPLAY_MODE) == "FIT"
         renderBackend = intent.getStringExtra(EXTRA_RENDER_BACKEND) ?: "AUTO"
-        if (renderBackend !in setOf("AUTO", "GLES2", "GLES3", "ANGLE")) renderBackend = "AUTO"
+        if (renderBackend !in setOf("AUTO", "GLES2", "GLES3", "ANGLE", "VULKAN")) renderBackend = "AUTO"
         val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
         val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
         requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -305,7 +305,13 @@ class StretchActivity : Activity() {
                 if (isFinishing || vulkanSurface !== surface) return@post
                 if (result.startsWith("OK|")) {
                     vulkanReady = true
-                    tryStart()
+                    val b = service
+                    val readerSurface = frameReader?.surface
+                    if (displayId >= 0 && b != null && readerSurface != null) {
+                        worker.execute { runCatching { Proto.setSurface(b, readerSurface) } }
+                    } else {
+                        tryStart()
+                    }
                 } else {
                     fail(L.f("start_fail", result.substringAfter('|')))
                 }

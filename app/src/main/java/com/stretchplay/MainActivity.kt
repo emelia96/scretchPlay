@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private var displayMode = "STRETCH" // STRETCH or FIT
     private lateinit var orientationBox: LinearLayout
     private var engine = "" // "", root, adb, shizuku
+    private var renderBackend = "AUTO" // AUTO currently resolves to the OpenGL ES 2.0 path
+    private lateinit var renderHint: TextView
     private var rootOk: Boolean? = null
 
     private val allApps = ArrayList<AppEntry>()
@@ -93,6 +95,7 @@ class MainActivity : Activity() {
     private val dpiChips = ArrayList<Pair<String, TextView>>()
     private val filterChips = ArrayList<Pair<Boolean, TextView>>()
     private val engineChips = ArrayList<Pair<String, TextView>>()
+    private val renderChips = ArrayList<Pair<String, TextView>>()
     private val displayModeChips = ArrayList<Pair<String, TextView>>()
 
     private val binderReceived = Shizuku.OnBinderReceivedListener { runOnUiThread { updateStatus() } }
@@ -122,6 +125,8 @@ class MainActivity : Activity() {
         appOrientation = prefs.getString("appOrientation", "LANDSCAPE") ?: "LANDSCAPE"
         displayMode = prefs.getString("displayMode", "STRETCH") ?: "STRETCH"
         engine = prefs.getString("engine", "") ?: ""
+        renderBackend = prefs.getString("renderBackend", "AUTO") ?: "AUTO"
+        if (renderBackend !in ACTIVE_RENDER_BACKENDS) renderBackend = "AUTO"
 
         window.statusBarColor = C.BG
         window.navigationBarColor = C.BG
@@ -133,6 +138,7 @@ class MainActivity : Activity() {
         buildHeader(content)
         buildDisplaySection(content)
         buildEngineSection(content)
+        buildRendererSection(content)
         buildGameSection(content)
         buildOverlaySection(content)
         buildBackgroundSection(content)
@@ -363,8 +369,43 @@ class MainActivity : Activity() {
         card.addView(resultText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
     }
 
+    private fun buildRendererSection(parent: LinearLayout) {
+        val card = sectionCard(parent, "03", L.t("sec_renderer"))
+        card.addView(W.label(this, L.t("renderer_backend")))
+        card.addView(chipRow(RENDER_OPTIONS.map { option ->
+            val active = option.first in ACTIVE_RENDER_BACKENDS
+            W.chip(this, L.t(option.second)) {
+                if (active) {
+                    renderBackend = option.first
+                    prefs.edit().putString("renderBackend", renderBackend).apply()
+                    refreshChips()
+                }
+            }.also { chip ->
+                if (!active) {
+                    chip.isEnabled = false
+                    chip.alpha = 0.38f
+                }
+                renderChips.add(option.first to chip)
+            }
+        }))
+        renderHint = TextView(this).apply {
+            textSize = 12f
+            setTextColor(C.SUB)
+            setPadding(0, dp(10), 0, 0)
+        }
+        card.addView(renderHint)
+        updateRendererHint()
+    }
+
+    private fun updateRendererHint() {
+        if (!::renderHint.isInitialized) return
+        val vulkan = if (packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL))
+            L.t("renderer_vulkan_detected") else L.t("renderer_vulkan_unknown")
+        renderHint.text = L.f("renderer_hint", if (renderBackend == "GLES") "OpenGL ES 2.0" else "Auto → OpenGL ES 2.0", vulkan)
+    }
+
     private fun buildGameSection(parent: LinearLayout) {
-        val card = sectionCard(parent, "03", L.t("sec_game"))
+        val card = sectionCard(parent, "04", L.t("sec_game"))
         card.addView(chipRow(listOf(true, false).map { g ->
             W.chip(this, if (g) L.t("games") else L.t("all_apps")) {
                 gamesOnly = g
@@ -420,7 +461,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildOverlaySection(parent: LinearLayout) {
-        val card = sectionCard(parent, "04", L.t("sec_overlay"))
+        val card = sectionCard(parent, "05", L.t("sec_overlay"))
         card.addView(W.label(this, L.t("preview")))
         preview = CrosshairView(this)
         preview.apply(overlay)
@@ -461,7 +502,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildBackgroundSection(parent: LinearLayout) {
-        val card = sectionCard(parent, "05", L.t("sec_background"))
+        val card = sectionCard(parent, "06", L.t("sec_background"))
         backgroundStatus = TextView(this).apply {
             textSize = 13f
             setTextColor(C.SUB)
@@ -664,6 +705,8 @@ class MainActivity : Activity() {
         dpiChips.forEach { (k, v) -> W.style(this, v, k == dpiChoice) }
         filterChips.forEach { (k, v) -> W.style(this, v, k == gamesOnly) }
         engineChips.forEach { (k, v) -> W.style(this, v, k == engine) }
+        renderChips.forEach { (k, v) -> W.style(this, v, k == renderBackend) }
+        updateRendererHint()
         displayModeChips.forEach { (k, v) -> W.style(this, v, k == displayMode) }
         customRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
         dpiCustomBox.visibility = if (dpiChoice == "CUSTOM") View.VISIBLE else View.GONE
@@ -1275,6 +1318,7 @@ class MainActivity : Activity() {
                 .putExtra(StretchActivity.EXTRA_IS_GAME, allApps.firstOrNull { it.component == comp }?.game ?: true)
                 .putExtra(StretchActivity.EXTRA_ORIENTATION, appOrientation)
                 .putExtra(StretchActivity.EXTRA_DISPLAY_MODE, displayMode)
+                .putExtra(StretchActivity.EXTRA_RENDER_BACKEND, renderBackend)
         )
     }
 
@@ -1351,5 +1395,12 @@ class MainActivity : Activity() {
         private val QUALITIES = listOf(540, 720, 900, 1080, 0)
         private val DPIS = listOf("AUTO", "240", "320", "400", "480", "CUSTOM")
         private val ENGINES = listOf("root", "adb", "shizuku")
+        private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES")
+        private val RENDER_OPTIONS = listOf(
+            "AUTO" to "renderer_auto",
+            "GLES" to "renderer_gles",
+            "VULKAN" to "renderer_vulkan_soon",
+            "ANGLE" to "renderer_angle_soon"
+        )
     }
 }

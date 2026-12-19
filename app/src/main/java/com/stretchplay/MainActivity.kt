@@ -70,6 +70,7 @@ class MainActivity : Activity() {
     private var engine = "" // "", root, adb, shizuku
     private var renderBackend = "AUTO" // AUTO selects the highest supported OpenGL ES major version
     private lateinit var renderHint: TextView
+    private lateinit var vulkanStatus: TextView
     private var rootOk: Boolean? = null
 
     private val allApps = ArrayList<AppEntry>()
@@ -400,7 +401,38 @@ class MainActivity : Activity() {
             setPadding(0, dp(10), 0, 0)
         }
         card.addView(renderHint)
+        vulkanStatus = TextView(this).apply {
+            textSize = 11f
+            setTextColor(C.SUB)
+            setPadding(0, dp(8), 0, 0)
+            text = L.t("renderer_vulkan_checking")
+        }
+        card.addView(vulkanStatus)
         updateRendererHint()
+        Thread {
+            val report = VulkanNative.probe()
+            runOnUiThread { updateVulkanStatus(report) }
+        }.start()
+    }
+
+    private fun updateVulkanStatus(report: String) {
+        if (!::vulkanStatus.isInitialized) return
+        val fields = report.split('|')
+        vulkanStatus.text = when (fields.firstOrNull()) {
+            "OK" -> {
+                val deviceCount = fields.getOrNull(1)?.toIntOrNull() ?: 0
+                val deviceName = fields.getOrNull(2) ?: "Unknown Vulkan device"
+                val apiVersion = fields.getOrNull(3) ?: "?"
+                val ahb = fields.getOrNull(4) == "AHB_IMPORT"
+                L.f(
+                    if (ahb) "renderer_vulkan_ready_probe" else "renderer_vulkan_no_ahb",
+                    deviceName, apiVersion, deviceCount
+                )
+            }
+            "UNAVAILABLE" -> L.f("renderer_vulkan_unavailable", fields.drop(1).joinToString("|"))
+            "ERROR" -> L.f("renderer_vulkan_error", fields.drop(1).joinToString("|"))
+            else -> L.f("renderer_vulkan_unavailable", report)
+        }
     }
 
     private fun selectRenderer(option: String) {

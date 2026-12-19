@@ -124,6 +124,15 @@ class MainActivity : Activity() {
         rates = disp.supportedModes.map { it.refreshRate.roundToInt() }.distinct().sorted().ifEmpty { listOf(60) }
 
         ratio = prefs.getString("ratio", "4:3") ?: "4:3"
+        if (!prefs.contains("customRatioW") && prefs.contains("customW") && prefs.contains("customH")) {
+            val oldW = prefs.getInt("customW", 1440).coerceAtLeast(1)
+            val oldH = prefs.getInt("customH", 1080).coerceAtLeast(1)
+            val divisor = greatestCommonDivisor(oldW, oldH)
+            prefs.edit()
+                .putInt("customRatioW", oldW / divisor)
+                .putInt("customRatioH", oldH / divisor)
+                .apply()
+        }
         quality = prefs.getInt("quality", 1080)
         rate = prefs.getInt("rate", rates.last()).let { if (it in rates) it else rates.last() }
         dpiChoice = prefs.getString("dpiChoice", "AUTO") ?: "AUTO"
@@ -1521,6 +1530,17 @@ class MainActivity : Activity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     companion object {
+        private fun greatestCommonDivisor(a: Int, b: Int): Int {
+            var x = a
+            var y = b
+            while (y != 0) {
+                val remainder = x % y
+                x = y
+                y = remainder
+            }
+            return x.coerceAtLeast(1)
+        }
+
         private const val LICENSE_API = "https://displaystretch-license-api.emelias297.workers.dev"
         private const val COLUMNS = 4
         private val RATIOS = listOf("4:3", "16:10", "16:9", "CUSTOM")

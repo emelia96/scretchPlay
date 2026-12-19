@@ -127,7 +127,7 @@ class MainActivity : Activity() {
         displayMode = prefs.getString("displayMode", "STRETCH") ?: "STRETCH"
         engine = prefs.getString("engine", "") ?: ""
         renderBackend = prefs.getString("renderBackend", "AUTO") ?: "AUTO"
-        if (renderBackend !in ACTIVE_RENDER_BACKENDS) renderBackend = "AUTO"
+        if (renderBackend !in ACTIVE_RENDER_BACKENDS || (renderBackend == "GLES3" && supportedGlesVersion().first < 3)) renderBackend = "AUTO"
 
         window.statusBarColor = C.BG
         window.navigationBarColor = C.BG

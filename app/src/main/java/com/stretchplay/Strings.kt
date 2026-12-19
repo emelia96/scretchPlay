@@ -32,7 +32,7 @@ object L {
         "renderer_auto" to ("AUTO" to "OTOMATIS"),
         "renderer_gles2" to ("OPENGL ES 2.0" to "OPENGL ES 2.0"),
         "renderer_gles3" to ("OPENGL ES 3.x (DEVICE MAX)" to "OPENGL ES 3.x (MAKSIMAL PERANGKAT)"),
-        "renderer_vulkan_soon" to ("VULKAN · NOT READY" to "VULKAN · BELUM SIAP"),
+        "renderer_vulkan_soon" to ("VULKAN · NATIVE BACKEND IN DEV" to "VULKAN · BACKEND NATIVE DALAM PENGEMBANGAN"),
         "renderer_angle" to ("ANGLE (SYSTEM DRIVER)" to "ANGLE (DRIVER SISTEM)"),
         "renderer_vulkan_detected" to ("hardware feature detected" to "fitur perangkat terdeteksi"),
         "renderer_vulkan_unknown" to ("not reported by Android" to "tidak dilaporkan Android"),

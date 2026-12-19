@@ -34,6 +34,7 @@ object L {
         "renderer_gles3" to ("OPENGL ES 3.x (DEVICE MAX)" to "OPENGL ES 3.x (MAKSIMAL PERANGKAT)"),
         "renderer_vulkan" to ("VULKAN · NATIVE" to "VULKAN · NATIVE"),
         "renderer_vulkan_available" to ("Vulkan renderer available: %s · API %s · %d device(s). Uses ImageReader RGBA staging and a native swapchain blit." to "Renderer Vulkan tersedia: %s · API %s · %d perangkat. Memakai ImageReader RGBA dan blit swapchain native."),
+        "renderer_vulkan_hint" to ("Native Vulkan swapchain renderer. Frames are copied through CPU RGBA staging for compatibility; direct HardwareBuffer import is not enabled yet." to "Renderer swapchain Vulkan native. Frame disalin melalui staging RGBA CPU untuk kompatibilitas; impor HardwareBuffer langsung belum diaktifkan."),
         "renderer_vulkan_soon" to ("VULKAN · NATIVE BACKEND IN DEV" to "VULKAN · BACKEND NATIVE DALAM PENGEMBANGAN"),
         "renderer_angle" to ("ANGLE (SYSTEM DRIVER)" to "ANGLE (DRIVER SISTEM)"),
         "renderer_vulkan_detected" to ("hardware feature detected" to "fitur perangkat terdeteksi"),

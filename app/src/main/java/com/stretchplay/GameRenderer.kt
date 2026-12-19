@@ -191,7 +191,7 @@ class GameRenderer(
         private const val FS = """
             #extension GL_OES_EGL_image_external : require
             precision PRECISION float;
-            varying vec2 vTex;
+            varying PRECISION vec2 vTex;
             uniform samplerExternalOES sTex;
             void main() {
                 gl_FragColor = texture2D(sTex, vTex);

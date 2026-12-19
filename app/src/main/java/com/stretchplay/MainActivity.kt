@@ -374,7 +374,7 @@ class MainActivity : Activity() {
         val info = (getSystemService(ACTIVITY_SERVICE) as ActivityManager).deviceConfigurationInfo
         val version = info.reqGlEsVersion
         val major = (version shr 16) and 0xffff
-        val minor = (version shr 8) and 0xff
+        val minor = version and 0xffff
         return if (major >= 2) major to minor else 2 to 0
     }
 

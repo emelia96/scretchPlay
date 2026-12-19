@@ -65,6 +65,7 @@ class StretchActivity : Activity() {
     private var dpi = 0
     private var rate = 60
     private var fitMode = false
+    private var renderBackend = "AUTO"
     private var fitTouchActive = false
 
     @Volatile private var service: IBinder? = null
@@ -127,6 +128,8 @@ class StretchActivity : Activity() {
         dpi = intent.getIntExtra(EXTRA_DPI, 320)
         rate = intent.getIntExtra(EXTRA_RATE, 60)
         fitMode = intent.getStringExtra(EXTRA_DISPLAY_MODE) == "FIT"
+        renderBackend = intent.getStringExtra(EXTRA_RENDER_BACKEND) ?: "AUTO"
+        if (renderBackend !in setOf("AUTO", "GLES")) renderBackend = "AUTO"
         val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
         val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
         requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -145,6 +148,8 @@ class StretchActivity : Activity() {
         renderer = GameRenderer(vw, vh, fitMode, { s -> onGlSurface(s) }, { runOnUiThread { hideLoading() } })
         glView = GLSurfaceView(this)
         renderer.glView = glView
+        // AUTO currently resolves to the proven OpenGL ES 2.0 implementation.
+        // Vulkan and ANGLE are intentionally not accepted until real backends exist.
         glView.setEGLContextClientVersion(2)
         glView.setEGLConfigChooser(8, 8, 8, 0, 0, 0)
         glView.setRenderer(renderer)
@@ -719,5 +724,6 @@ class StretchActivity : Activity() {
         const val EXTRA_IS_GAME = "is_game"
         const val EXTRA_ORIENTATION = "app_orientation"
         const val EXTRA_DISPLAY_MODE = "display_mode"
+        const val EXTRA_RENDER_BACKEND = "render_backend"
     }
 }

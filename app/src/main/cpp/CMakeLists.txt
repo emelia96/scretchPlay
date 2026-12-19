@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(stretchplay_vulkan_probe LANGUAGES CXX)
+project(stretchplay_vulkan LANGUAGES CXX)
 
-add_library(stretchplay_vulkan SHARED vulkan_probe.cpp)
+add_library(stretchplay_vulkan SHARED
+    vulkan_blitter.cpp
+)
 
 find_library(android-lib android)
 find_library(log-lib log)

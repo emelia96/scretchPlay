@@ -65,11 +65,20 @@ class StretchActivity : Activity() {
     private var dpi = 0
     private var rate = 60
     private var fitMode = false
+    private var renderBackend = "AUTO"
     private var fitTouchActive = false
 
     @Volatile private var service: IBinder? = null
     @Volatile private var displayId = -1
     @Volatile private var glSurface: android.view.Surface? = null
+    @Volatile private var vulkanSurface: android.view.Surface? = null
+    @Volatile private var vulkanReady = false
+    private var frameReader: VulkanFrameReader? = null
+    private var vulkanSurfaceView: android.view.SurfaceView? = null
+    @Volatile private var vulkanFps = 0
+    @Volatile private var vulkanFirstFrame = false
+    private var fpsFrames = 0
+    private var fpsWindowStart = 0L
     private var starting = false
     private var failed = false
     private var lastBack = 0L
@@ -127,6 +136,8 @@ class StretchActivity : Activity() {
         dpi = intent.getIntExtra(EXTRA_DPI, 320)
         rate = intent.getIntExtra(EXTRA_RATE, 60)
         fitMode = intent.getStringExtra(EXTRA_DISPLAY_MODE) == "FIT"
+        renderBackend = intent.getStringExtra(EXTRA_RENDER_BACKEND) ?: "AUTO"
+        if (renderBackend !in setOf("AUTO", "GLES2", "GLES3", "ANGLE", "VULKAN")) renderBackend = "AUTO"
         val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
         val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
         requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -142,18 +153,70 @@ class StretchActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         rootView = root
 
-        renderer = GameRenderer(vw, vh, fitMode, { s -> onGlSurface(s) }, { runOnUiThread { hideLoading() } })
-        glView = GLSurfaceView(this)
-        renderer.glView = glView
-        glView.setEGLContextClientVersion(2)
-        glView.setEGLConfigChooser(8, 8, 8, 0, 0, 0)
-        glView.setRenderer(renderer)
-        glView.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-        glView.setOnTouchListener { v, ev ->
-            forward(ev, v.width, v.height)
-            true
+        if (renderBackend == "VULKAN") {
+            frameReader = VulkanFrameReader(vw, vh, { width, height, rgba ->
+                val now = SystemClock.elapsedRealtime()
+                synchronized(this) {
+                    fpsFrames++
+                    if (fpsWindowStart == 0L) fpsWindowStart = now
+                    if (now - fpsWindowStart >= 1000L) {
+                        vulkanFps = (fpsFrames * 1000f / (now - fpsWindowStart)).toInt()
+                        fpsFrames = 0
+                        fpsWindowStart = now
+                    }
+                }
+                if (vulkanReady && VulkanNative.render(width, height, rgba) && !vulkanFirstFrame) {
+                    vulkanFirstFrame = true
+                    runOnUiThread { hideLoading() }
+                }
+            }, { error ->
+                runOnUiThread { if (!isFinishing) Toast.makeText(this, "Vulkan frame: ${error.message}", Toast.LENGTH_SHORT).show() }
+            })
+            val view = android.view.SurfaceView(this)
+            vulkanSurfaceView = view
+            view.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                    vulkanSurface = holder.surface
+                }
+                override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {
+                    initializeVulkanSurface(holder.surface)
+                }
+                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                    vulkanReady = false
+                    vulkanSurface = null
+                    worker.execute { VulkanNative.destroy() }
+                }
+            })
+            view.setOnTouchListener { v, ev ->
+                forward(ev, v.width, v.height)
+                true
+            }
+            root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        } else {
+            renderer = GameRenderer(vw, vh, fitMode, { s -> onGlSurface(s) }, { runOnUiThread { hideLoading() } })
+            glView = GLSurfaceView(this)
+            renderer.glView = glView
+            // ANGLE is selected by Android per-package driver settings at process startup.
+            // This view still creates an EGL/OpenGL ES context through the selected driver.
+            // AUTO and ANGLE request the highest supported GLES major version; the driver
+            // chooses the available 3.x minor version (3.0, 3.1 or 3.2).
+        val supportedGlesMajor = ((getSystemService(ACTIVITY_SERVICE) as ActivityManager)
+            .deviceConfigurationInfo.reqGlEsVersion shr 16) and 0xffff
+        val requestedGlesMajor = when (renderBackend) {
+            "GLES2" -> 2
+            "GLES3", "ANGLE" -> if (supportedGlesMajor >= 3) 3 else 2
+            else -> if (supportedGlesMajor >= 3) 3 else 2
         }
-        root.addView(glView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            glView.setEGLContextClientVersion(requestedGlesMajor)
+            glView.setEGLConfigChooser(8, 8, 8, 0, 0, 0)
+            glView.setRenderer(renderer)
+            glView.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+            glView.setOnTouchListener { v, ev ->
+                forward(ev, v.width, v.height)
+                true
+            }
+            root.addView(glView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
 
         cross = CrosshairView(this)
         root.addView(cross, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -237,6 +300,30 @@ class StretchActivity : Activity() {
 
     // ---- surface / display ----
 
+    private fun initializeVulkanSurface(surface: android.view.Surface) {
+        vulkanSurface = surface
+        vulkanReady = false
+        vulkanFirstFrame = false
+        worker.execute {
+            val result = VulkanNative.create(surface, vw, vh, fitMode)
+            ui.post {
+                if (isFinishing || vulkanSurface !== surface) return@post
+                if (result.startsWith("OK|")) {
+                    vulkanReady = true
+                    val b = service
+                    val readerSurface = frameReader?.surface
+                    if (displayId >= 0 && b != null && readerSurface != null) {
+                        worker.execute { runCatching { Proto.setSurface(b, readerSurface) } }
+                    } else {
+                        tryStart()
+                    }
+                } else {
+                    fail(L.f("start_fail", result.substringAfter('|')))
+                }
+            }
+        }
+    }
+
     private fun onGlSurface(s: android.view.Surface) {
         glSurface = s
         ui.post {
@@ -251,7 +338,9 @@ class StretchActivity : Activity() {
 
     private fun tryStart() {
         val b = service ?: return
-        val surface = glSurface ?: return
+        val surface = if (renderBackend == "VULKAN") frameReader?.surface else glSurface
+        if (surface == null) return
+        if (renderBackend == "VULKAN" && !vulkanReady) return
         if (starting || displayId >= 0) return
         starting = true
         worker.execute {
@@ -551,7 +640,7 @@ class StretchActivity : Activity() {
     private val hudTick = object : Runnable {
         override fun run() {
             if (isDestroyed) return
-            glView.requestRender() // refreshes the FPS counter even when the game is idle
+            if (renderBackend != "VULKAN" && ::glView.isInitialized) glView.requestRender() // refresh GLES FPS while idle
             if (prefs.bool(K.HUD_ON, false)) {
                 pollStats()
                 hud.text = buildHud()
@@ -579,7 +668,8 @@ class StretchActivity : Activity() {
     private fun buildHud(): String {
         val sb = StringBuilder()
         val bat = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (on(K.H_FPS, true)) sb.append("FPS  ").append(renderer.fps).append("  ${vw}x${vh}\n")
+        val fps = if (renderBackend == "VULKAN") vulkanFps else if (::renderer.isInitialized) renderer.fps else 0
+        if (on(K.H_FPS, true)) sb.append("FPS  ").append(fps).append("  ${vw}x${vh}\n")
         if (on(K.H_BATT, true) || on(K.H_BATP, true)) {
             val temp = (bat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
             val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -616,7 +706,11 @@ class StretchActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        glView.onResume()
+        if (renderBackend == "VULKAN") {
+            vulkanSurface?.takeIf { it.isValid }?.let { initializeVulkanSurface(it) }
+        } else if (::glView.isInitialized) {
+            glView.onResume()
+        }
         hideBars()
         ui.removeCallbacks(hudTick)
         ui.post(hudTick)
@@ -626,7 +720,12 @@ class StretchActivity : Activity() {
         ui.removeCallbacks(hudTick)
         val b = service
         if (displayId >= 0 && b != null) runCatching { Proto.setSurface(b, null) }
-        glView.onPause()
+        if (renderBackend == "VULKAN") {
+            vulkanReady = false
+            worker.execute { VulkanNative.destroy() }
+        } else if (::glView.isInitialized) {
+            glView.onPause()
+        }
         super.onPause()
     }
 
@@ -651,7 +750,7 @@ class StretchActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (!::engine.isInitialized || !::renderer.isInitialized) {
+        if (!::engine.isInitialized) {
             super.onDestroy()
             return
         }
@@ -666,7 +765,9 @@ class StretchActivity : Activity() {
             "shizuku" -> runCatching { Shizuku.unbindUserService(args, conn, true) }
             else -> runCatching { adbStream?.close() }
         }
-        runCatching { renderer.release() }
+        runCatching { frameReader?.close() }
+        runCatching { VulkanNative.destroy() }
+        if (::renderer.isInitialized) runCatching { renderer.release() }
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -719,5 +820,6 @@ class StretchActivity : Activity() {
         const val EXTRA_IS_GAME = "is_game"
         const val EXTRA_ORIENTATION = "app_orientation"
         const val EXTRA_DISPLAY_MODE = "display_mode"
+        const val EXTRA_RENDER_BACKEND = "render_backend"
     }
 }

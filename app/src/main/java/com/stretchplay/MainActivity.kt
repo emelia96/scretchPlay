@@ -2,6 +2,7 @@ package com.stretchplay
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.ClipData
@@ -67,6 +68,10 @@ class MainActivity : Activity() {
     private var displayMode = "STRETCH" // STRETCH or FIT
     private lateinit var orientationBox: LinearLayout
     private var engine = "" // "", root, adb, shizuku
+    private var renderBackend = "AUTO" // AUTO selects the highest supported OpenGL ES major version
+    private lateinit var renderHint: TextView
+    private lateinit var vulkanStatus: TextView
+    private var vulkanAvailable = false
     private var rootOk: Boolean? = null
 
     private val allApps = ArrayList<AppEntry>()
@@ -76,9 +81,14 @@ class MainActivity : Activity() {
     private val licenseStatusHandler = Handler(Looper.getMainLooper())
     private val licenseStatusUpdater = object : Runnable { override fun run() { updateLicenseCountdown(); licenseStatusHandler.postDelayed(this, 60_000L) } }
     private lateinit var resultText: TextView
-    private lateinit var customRow: LinearLayout
-    private lateinit var customW: EditText
-    private lateinit var customH: EditText
+    private lateinit var customRatioBox: LinearLayout
+    private lateinit var customRatioRow: LinearLayout
+    private lateinit var customRatioW: EditText
+    private lateinit var customRatioH: EditText
+    private lateinit var customResolutionBox: LinearLayout
+    private lateinit var customResolutionRow: LinearLayout
+    private lateinit var customResolutionW: EditText
+    private lateinit var customResolutionH: EditText
     private lateinit var dpiCustomBox: LinearLayout
     private lateinit var appGrid: LinearLayout
     private lateinit var gridNote: TextView
@@ -93,6 +103,7 @@ class MainActivity : Activity() {
     private val dpiChips = ArrayList<Pair<String, TextView>>()
     private val filterChips = ArrayList<Pair<Boolean, TextView>>()
     private val engineChips = ArrayList<Pair<String, TextView>>()
+    private val renderChips = ArrayList<Pair<String, TextView>>()
     private val displayModeChips = ArrayList<Pair<String, TextView>>()
 
     private val binderReceived = Shizuku.OnBinderReceivedListener { runOnUiThread { updateStatus() } }
@@ -113,6 +124,15 @@ class MainActivity : Activity() {
         rates = disp.supportedModes.map { it.refreshRate.roundToInt() }.distinct().sorted().ifEmpty { listOf(60) }
 
         ratio = prefs.getString("ratio", "4:3") ?: "4:3"
+        if (!prefs.contains("customRatioW") && prefs.contains("customW") && prefs.contains("customH")) {
+            val oldW = prefs.getInt("customW", 1440).coerceAtLeast(1)
+            val oldH = prefs.getInt("customH", 1080).coerceAtLeast(1)
+            val divisor = greatestCommonDivisor(oldW, oldH)
+            prefs.edit()
+                .putInt("customRatioW", oldW / divisor)
+                .putInt("customRatioH", oldH / divisor)
+                .apply()
+        }
         quality = prefs.getInt("quality", 1080)
         rate = prefs.getInt("rate", rates.last()).let { if (it in rates) it else rates.last() }
         dpiChoice = prefs.getString("dpiChoice", "AUTO") ?: "AUTO"
@@ -122,6 +142,8 @@ class MainActivity : Activity() {
         appOrientation = prefs.getString("appOrientation", "LANDSCAPE") ?: "LANDSCAPE"
         displayMode = prefs.getString("displayMode", "STRETCH") ?: "STRETCH"
         engine = prefs.getString("engine", "") ?: ""
+        renderBackend = prefs.getString("renderBackend", "AUTO") ?: "AUTO"
+        if (renderBackend !in ACTIVE_RENDER_BACKENDS || (renderBackend == "GLES3" && supportedGlesVersion().first < 3)) renderBackend = "AUTO"
 
         window.statusBarColor = C.BG
         window.navigationBarColor = C.BG
@@ -133,6 +155,7 @@ class MainActivity : Activity() {
         buildHeader(content)
         buildDisplaySection(content)
         buildEngineSection(content)
+        buildRendererSection(content)
         buildGameSection(content)
         buildOverlaySection(content)
         buildBackgroundSection(content)
@@ -310,33 +333,35 @@ class MainActivity : Activity() {
 
         card.addView(W.label(this, L.t("resolution")))
         card.addView(chipRow(QUALITIES.map { q ->
-            W.chip(this, if (q == 0) L.t("native") else "${q}P") { quality = q; refreshChips(); updateResult() }
-                .also { qualityChips.add(q to it) }
+            W.chip(this, when (q) { 0 -> L.t("native"); -1 -> L.t("custom"); else -> "${q}P" }) {
+                quality = q; refreshChips(); updateResult()
+            }.also { qualityChips.add(q to it) }
         }))
 
-        customW = numberField(prefs.getInt("customW", 1440))
-        customH = numberField(prefs.getInt("customH", 1080))
+        customRatioW = numberField(prefs.getInt("customRatioW", 20))
+        customRatioH = numberField(prefs.getInt("customRatioH", 9))
+        customResolutionW = numberField(prefs.getInt("customResolutionW", prefs.getInt("customW", 1440)))
+        customResolutionH = numberField(prefs.getInt("customResolutionH", prefs.getInt("customH", 1080)))
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) = updateResult()
         }
-        customW.addTextChangedListener(watcher)
-        customH.addTextChangedListener(watcher)
-        customRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, 0)
-            addView(customW, LinearLayout.LayoutParams(0, dp(46), 1f))
-            addView(TextView(this@MainActivity).apply {
-                text = "×"
-                textSize = 18f
-                setTextColor(C.SUB)
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(dp(32), WRAP_CONTENT))
-            addView(customH, LinearLayout.LayoutParams(0, dp(46), 1f))
+        listOf(customRatioW, customRatioH, customResolutionW, customResolutionH).forEach { it.addTextChangedListener(watcher) }
+        customRatioRow = dimensionInputRow(customRatioW, customRatioH)
+        customRatioBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(W.label(this@MainActivity, L.t("custom_ratio")))
+            addView(customRatioRow)
         }
-        card.addView(customRow)
+        customResolutionRow = dimensionInputRow(customResolutionW, customResolutionH)
+        customResolutionBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(W.label(this@MainActivity, L.t("custom_resolution")))
+            addView(customResolutionRow)
+        }
+        card.addView(customRatioBox)
+        card.addView(customResolutionBox)
 
         card.addView(W.label(this, L.t("refresh")))
         card.addView(chipRow(rates.map { r ->
@@ -363,8 +388,137 @@ class MainActivity : Activity() {
         card.addView(resultText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
     }
 
+    private fun supportedGlesVersion(): Pair<Int, Int> {
+        val info = (getSystemService(ACTIVITY_SERVICE) as ActivityManager).deviceConfigurationInfo
+        val version = info.reqGlEsVersion
+        val major = (version shr 16) and 0xffff
+        val minor = version and 0xffff
+        return if (major >= 2) major to minor else 2 to 0
+    }
+
+    private fun buildRendererSection(parent: LinearLayout) {
+        val card = sectionCard(parent, "03", L.t("sec_renderer"))
+        card.addView(W.label(this, L.t("renderer_backend")))
+        card.addView(chipRow(RENDER_OPTIONS.map { option ->
+            val active = option.first in ACTIVE_RENDER_BACKENDS &&
+                (option.first != "GLES3" || supportedGlesVersion().first >= 3) &&
+                (option.first != "VULKAN" || vulkanAvailable)
+            W.chip(this, L.t(option.second)) {
+                if (active) selectRenderer(option.first)
+            }.also { chip ->
+                if (!active) {
+                    chip.isEnabled = false
+                    chip.alpha = 0.38f
+                }
+                renderChips.add(option.first to chip)
+            }
+        }))
+        renderHint = TextView(this).apply {
+            textSize = 12f
+            setTextColor(C.SUB)
+            setPadding(0, dp(10), 0, 0)
+        }
+        card.addView(renderHint)
+        vulkanStatus = TextView(this).apply {
+            textSize = 11f
+            setTextColor(C.SUB)
+            setPadding(0, dp(8), 0, 0)
+            text = L.t("renderer_vulkan_checking")
+        }
+        card.addView(vulkanStatus)
+        updateRendererHint()
+        Thread {
+            val report = VulkanNative.probe()
+            runOnUiThread { updateVulkanStatus(report) }
+        }.start()
+    }
+
+    private fun updateVulkanStatus(report: String) {
+        if (!::vulkanStatus.isInitialized) return
+        val fields = report.split('|')
+        vulkanAvailable = fields.firstOrNull() == "OK"
+        vulkanStatus.text = when (fields.firstOrNull()) {
+            "OK" -> {
+                val deviceCount = fields.getOrNull(1)?.toIntOrNull() ?: 0
+                val deviceName = fields.getOrNull(2) ?: "Unknown Vulkan device"
+                val apiVersion = fields.getOrNull(3) ?: "?"
+                L.f("renderer_vulkan_available", deviceName, apiVersion, deviceCount)
+            }
+            "UNAVAILABLE" -> L.f("renderer_vulkan_unavailable", fields.drop(1).joinToString("|"))
+            "ERROR" -> L.f("renderer_vulkan_error", fields.drop(1).joinToString("|"))
+            else -> L.f("renderer_vulkan_unavailable", report)
+        }
+        renderChips.firstOrNull { it.first == "VULKAN" }?.second?.let { chip ->
+            chip.isEnabled = vulkanAvailable
+            chip.alpha = if (vulkanAvailable) 1f else 0.38f
+        }
+        if (!vulkanAvailable && renderBackend == "VULKAN") {
+            renderBackend = "AUTO"
+            prefs.edit().putString("renderBackend", renderBackend).apply()
+        }
+        refreshChips()
+        updateRendererHint()
+    }
+
+    private fun selectRenderer(option: String) {
+        val changingSystemDriver = option == "ANGLE" || renderBackend == "ANGLE"
+        if (!changingSystemDriver) {
+            renderBackend = option
+            prefs.edit().putString("renderBackend", renderBackend).apply()
+            refreshChips()
+            updateRendererHint()
+            return
+        }
+        if (!engineReady()) {
+            toast(L.t("renderer_engine_required"))
+            return
+        }
+        val driver = when (option) {
+            "ANGLE" -> "angle"
+            "AUTO" -> "default"
+            else -> "native"
+        }
+        toast(L.t("renderer_driver_applying"))
+        Thread {
+            val result = runCatching { RendererDriverController.setDriver(this, engine, driver) }
+            runOnUiThread {
+                result.onSuccess {
+                    renderBackend = option
+                    prefs.edit().putString("renderBackend", renderBackend).apply()
+                    refreshChips()
+                    updateRendererHint()
+                    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle(L.t("renderer_restart_title"))
+                        .setMessage(L.t("renderer_restart_message"))
+                        .setPositiveButton(L.t("close"), null)
+                        .show()
+                }.onFailure {
+                    toast(L.f("renderer_driver_failed", it.message ?: it.toString()))
+                }
+            }
+        }.start()
+    }
+
+    private fun updateRendererHint() {
+        if (!::renderHint.isInitialized) return
+        val supported = supportedGlesVersion()
+        val maxVersion = supported.first.toString() + "." + supported.second.toString()
+        val active = when (renderBackend) {
+            "GLES2" -> "OpenGL ES 2.0"
+            "GLES3" -> "OpenGL ES 3.x"
+            "ANGLE" -> "ANGLE (Android system driver)"
+            "VULKAN" -> "Vulkan native blit renderer"
+            else -> "Auto → OpenGL ES " + if (supported.first >= 3) "3.x" else "2.0"
+        }
+        renderHint.text = when (renderBackend) {
+            "ANGLE" -> L.t("renderer_angle_restart")
+            "VULKAN" -> L.t("renderer_vulkan_hint")
+            else -> L.f("renderer_hint", active, maxVersion)
+        }
+    }
+
     private fun buildGameSection(parent: LinearLayout) {
-        val card = sectionCard(parent, "03", L.t("sec_game"))
+        val card = sectionCard(parent, "04", L.t("sec_game"))
         card.addView(chipRow(listOf(true, false).map { g ->
             W.chip(this, if (g) L.t("games") else L.t("all_apps")) {
                 gamesOnly = g
@@ -420,7 +574,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildOverlaySection(parent: LinearLayout) {
-        val card = sectionCard(parent, "04", L.t("sec_overlay"))
+        val card = sectionCard(parent, "05", L.t("sec_overlay"))
         card.addView(W.label(this, L.t("preview")))
         preview = CrosshairView(this)
         preview.apply(overlay)
@@ -461,7 +615,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildBackgroundSection(parent: LinearLayout) {
-        val card = sectionCard(parent, "05", L.t("sec_background"))
+        val card = sectionCard(parent, "06", L.t("sec_background"))
         backgroundStatus = TextView(this).apply {
             textSize = 13f
             setTextColor(C.SUB)
@@ -634,16 +788,29 @@ class MainActivity : Activity() {
     // ---- state ----
 
     private fun currentSize(): Pair<Int, Int>? {
-        val size = if (ratio == "CUSTOM") {
-            val w = customW.text.toString().toIntOrNull() ?: return null
-            val h = customH.text.toString().toIntOrNull() ?: return null
-            if (w !in 200..4000 || h !in 200..4000) return null
+        val (rw, rh) = if (ratio == "CUSTOM") {
+            val w = customRatioW.text.toString().toIntOrNull() ?: return null
+            val h = customRatioH.text.toString().toIntOrNull() ?: return null
+            if (w !in 1..100 || h !in 1..100) return null
             w to h
         } else {
-            val (rw, rh) = ratio.split(":").map { it.toInt() }
-            val h = if (quality == 0) shortSide else min(quality, shortSide)
-            (h * rw / rh) / 2 * 2 to h
+            ratio.split(":").map { it.toInt() }.let { it[0] to it[1] }
         }
+        val shortEdge = when (quality) {
+            0 -> shortSide
+            -1 -> {
+                val w = customResolutionW.text.toString().toIntOrNull() ?: return null
+                val h = customResolutionH.text.toString().toIntOrNull() ?: return null
+                if (w !in 200..4000 || h !in 200..4000) return null
+                min(w, h)
+            }
+            else -> min(quality, shortSide)
+        }
+        val h = shortEdge.coerceAtLeast(2)
+        val width = ((h.toLong() * rw / rh).toInt() / 2 * 2).coerceAtLeast(2)
+        val height = (h / 2 * 2).coerceAtLeast(2)
+        if (width !in 200..4000 || height !in 200..4000) return null
+        val size = width to height
         val app = allApps.firstOrNull { it.component == selected }
         return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size
     }
@@ -656,16 +823,16 @@ class MainActivity : Activity() {
 
     private fun refreshChips() {
         ratioChips.forEach { (k, v) -> W.style(this, v, k == ratio) }
-        qualityChips.forEach { (k, v) ->
-            W.style(this, v, k == quality && ratio != "CUSTOM")
-            v.alpha = if (ratio == "CUSTOM") 0.35f else 1f
-        }
+        qualityChips.forEach { (k, v) -> W.style(this, v, k == quality) }
         rateChips.forEach { (k, v) -> W.style(this, v, k == rate) }
         dpiChips.forEach { (k, v) -> W.style(this, v, k == dpiChoice) }
         filterChips.forEach { (k, v) -> W.style(this, v, k == gamesOnly) }
         engineChips.forEach { (k, v) -> W.style(this, v, k == engine) }
+        renderChips.forEach { (k, v) -> W.style(this, v, k == renderBackend) }
+        updateRendererHint()
         displayModeChips.forEach { (k, v) -> W.style(this, v, k == displayMode) }
-        customRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
+        customRatioBox.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
+        customResolutionBox.visibility = if (quality == -1) View.VISIBLE else View.GONE
         dpiCustomBox.visibility = if (dpiChoice == "CUSTOM") View.VISIBLE else View.GONE
         adbRow.visibility = if (engine == "adb") View.VISIBLE else View.GONE
         engineHint.text = when (engine) {
@@ -895,8 +1062,10 @@ class MainActivity : Activity() {
             .putString("app", comp).putBoolean("gamesOnly", gamesOnly)
             .putString("appOrientation", appOrientation)
             .putString("displayMode", displayMode)
-            .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
-            .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
+            .putInt("customRatioW", customRatioW.text.toString().toIntOrNull() ?: 20)
+            .putInt("customRatioH", customRatioH.text.toString().toIntOrNull() ?: 9)
+            .putInt("customResolutionW", customResolutionW.text.toString().toIntOrNull() ?: 1440)
+            .putInt("customResolutionH", customResolutionH.text.toString().toIntOrNull() ?: 1080)
             .apply()
         showLicenseDialog(comp, size)
     }
@@ -1275,6 +1444,7 @@ class MainActivity : Activity() {
                 .putExtra(StretchActivity.EXTRA_IS_GAME, allApps.firstOrNull { it.component == comp }?.game ?: true)
                 .putExtra(StretchActivity.EXTRA_ORIENTATION, appOrientation)
                 .putExtra(StretchActivity.EXTRA_DISPLAY_MODE, displayMode)
+                .putExtra(StretchActivity.EXTRA_RENDER_BACKEND, renderBackend)
         )
     }
 
@@ -1330,6 +1500,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun dimensionInputRow(widthField: EditText, heightField: EditText): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(10))
+            addView(widthField, LinearLayout.LayoutParams(0, dp(46), 1f))
+            addView(TextView(this@MainActivity).apply {
+                text = "×"
+                textSize = 18f
+                setTextColor(C.SUB)
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(32), WRAP_CONTENT))
+            addView(heightField, LinearLayout.LayoutParams(0, dp(46), 1f))
+        }
+
     private fun numberField(value: Int) = EditText(this).apply {
         inputType = InputType.TYPE_CLASS_NUMBER
         setSingleLine()
@@ -1345,11 +1530,30 @@ class MainActivity : Activity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     companion object {
+        private fun greatestCommonDivisor(a: Int, b: Int): Int {
+            var x = a
+            var y = b
+            while (y != 0) {
+                val remainder = x % y
+                x = y
+                y = remainder
+            }
+            return x.coerceAtLeast(1)
+        }
+
         private const val LICENSE_API = "https://displaystretch-license-api.emelias297.workers.dev"
         private const val COLUMNS = 4
         private val RATIOS = listOf("4:3", "16:10", "16:9", "CUSTOM")
-        private val QUALITIES = listOf(540, 720, 900, 1080, 0)
+        private val QUALITIES = listOf(540, 720, 900, 1080, 0, -1)
         private val DPIS = listOf("AUTO", "240", "320", "400", "480", "CUSTOM")
         private val ENGINES = listOf("root", "adb", "shizuku")
+        private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES2", "GLES3", "ANGLE", "VULKAN")
+        private val RENDER_OPTIONS = listOf(
+            "AUTO" to "renderer_auto",
+            "GLES2" to "renderer_gles2",
+            "GLES3" to "renderer_gles3",
+            "VULKAN" to "renderer_vulkan",
+            "ANGLE" to "renderer_angle"
+        )
     }
 }

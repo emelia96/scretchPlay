@@ -36,6 +36,8 @@ class GameRenderer(
     private var aTex = 0
     private var uMtx = 0
     private var uSampler = 0
+    private var uTexelSize = 0
+    private var uSharpness = 0
     private var st: SurfaceTexture? = null
     private var surface: Surface? = null
     private val lock = Any()
@@ -58,6 +60,8 @@ class GameRenderer(
         aTex = GLES20.glGetAttribLocation(prog, "aTex")
         uMtx = GLES20.glGetUniformLocation(prog, "uMtx")
         uSampler = GLES20.glGetUniformLocation(prog, "sTex")
+        uTexelSize = GLES20.glGetUniformLocation(prog, "uTexelSize")
+        uSharpness = GLES20.glGetUniformLocation(prog, "uSharpness")
         val t = IntArray(1)
         GLES20.glGenTextures(1, t, 0)
         tex = t[0]
@@ -119,6 +123,9 @@ class GameRenderer(
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
         GLES20.glUniform1i(uSampler, 0)
         GLES20.glUniformMatrix4fv(uMtx, 1, false, mtx, 0)
+        GLES20.glUniform2f(uTexelSize, 1f / vw.coerceAtLeast(1), 1f / vh.coerceAtLeast(1))
+        // A restrained unsharp mask restores some edge contrast after non-integer upscaling.
+        GLES20.glUniform1f(uSharpness, 0.16f)
         quad.position(0)
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quad)
         GLES20.glEnableVertexAttribArray(aPos)
@@ -193,8 +200,17 @@ class GameRenderer(
             precision PRECISION float;
             varying PRECISION vec2 vTex;
             uniform samplerExternalOES sTex;
+            uniform vec2 uTexelSize;
+            uniform float uSharpness;
             void main() {
-                gl_FragColor = texture2D(sTex, vTex);
+                vec4 center = texture2D(sTex, vTex);
+                vec3 neighbors = texture2D(sTex, vTex + vec2(uTexelSize.x, 0.0)).rgb
+                    + texture2D(sTex, vTex - vec2(uTexelSize.x, 0.0)).rgb
+                    + texture2D(sTex, vTex + vec2(0.0, uTexelSize.y)).rgb
+                    + texture2D(sTex, vTex - vec2(0.0, uTexelSize.y)).rgb;
+                vec3 localAverage = neighbors * 0.25;
+                vec3 sharpened = center.rgb + (center.rgb - localAverage) * uSharpness;
+                gl_FragColor = vec4(clamp(sharpened, 0.0, 1.0), center.a);
             }
         """
     }

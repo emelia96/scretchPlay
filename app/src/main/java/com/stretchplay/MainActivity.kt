@@ -81,9 +81,11 @@ class MainActivity : Activity() {
     private val licenseStatusHandler = Handler(Looper.getMainLooper())
     private val licenseStatusUpdater = object : Runnable { override fun run() { updateLicenseCountdown(); licenseStatusHandler.postDelayed(this, 60_000L) } }
     private lateinit var resultText: TextView
+    private lateinit var customRatioBox: LinearLayout
     private lateinit var customRatioRow: LinearLayout
     private lateinit var customRatioW: EditText
     private lateinit var customRatioH: EditText
+    private lateinit var customResolutionBox: LinearLayout
     private lateinit var customResolutionRow: LinearLayout
     private lateinit var customResolutionW: EditText
     private lateinit var customResolutionH: EditText
@@ -338,11 +340,19 @@ class MainActivity : Activity() {
         }
         listOf(customRatioW, customRatioH, customResolutionW, customResolutionH).forEach { it.addTextChangedListener(watcher) }
         customRatioRow = dimensionInputRow(customRatioW, customRatioH)
+        customRatioBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(W.label(this@MainActivity, L.t("custom_ratio")))
+            addView(customRatioRow)
+        }
         customResolutionRow = dimensionInputRow(customResolutionW, customResolutionH)
-        card.addView(W.label(this, L.t("custom_ratio")))
-        card.addView(customRatioRow)
-        card.addView(W.label(this, L.t("custom_resolution")))
-        card.addView(customResolutionRow)
+        customResolutionBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(W.label(this@MainActivity, L.t("custom_resolution")))
+            addView(customResolutionRow)
+        }
+        card.addView(customRatioBox)
+        card.addView(customResolutionBox)
 
         card.addView(W.label(this, L.t("refresh")))
         card.addView(chipRow(rates.map { r ->
@@ -809,8 +819,8 @@ class MainActivity : Activity() {
         renderChips.forEach { (k, v) -> W.style(this, v, k == renderBackend) }
         updateRendererHint()
         displayModeChips.forEach { (k, v) -> W.style(this, v, k == displayMode) }
-        customRatioRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
-        customResolutionRow.visibility = if (quality == -1) View.VISIBLE else View.GONE
+        customRatioBox.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
+        customResolutionBox.visibility = if (quality == -1) View.VISIBLE else View.GONE
         dpiCustomBox.visibility = if (dpiChoice == "CUSTOM") View.VISIBLE else View.GONE
         adbRow.visibility = if (engine == "adb") View.VISIBLE else View.GONE
         engineHint.text = when (engine) {

@@ -813,7 +813,7 @@ class MainActivity : Activity() {
             width = (shortEdge / 2 * 2).coerceAtLeast(2)
             height = ((width.toLong() * rh / rw).toInt() / 2 * 2).coerceAtLeast(2)
         }
-        if (width !in 2..8192 || height !in 2..8192) return null
+        if (width !in 2..8192 || height !in 2..8192 || width.toLong() * height > 24_000_000L) return null
         val size = width to height
         val app = allApps.firstOrNull { it.component == selected }
         return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size

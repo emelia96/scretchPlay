@@ -70,7 +70,15 @@ object RendererDriverController {
                 if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     throw IllegalStateException("Shizuku permission is not available.")
                 }
-                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                // Shizuku API 13.1.5 keeps newProcess private; access the pinned
+                // compatibility method reflectively. The API plans to remove it in v14.
+                val method = Shizuku::class.java.getDeclaredMethod(
+                    "newProcess",
+                    Array<String>::class.java,
+                    Array<String>::class.java,
+                    String::class.java
+                ).apply { isAccessible = true }
+                val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exit = process.waitFor()
                 if (exit != 0) throw IllegalStateException(output.ifBlank { "Shizuku shell command failed ($exit)." })

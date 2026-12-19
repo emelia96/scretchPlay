@@ -2,7 +2,6 @@ package com.stretchplay
 
 import android.app.Activity
 import android.app.ActivityManager
-import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.pm.ActivityInfo

@@ -76,6 +76,7 @@ class StretchActivity : Activity() {
     private var frameReader: VulkanFrameReader? = null
     private var vulkanSurfaceView: android.view.SurfaceView? = null
     @Volatile private var vulkanFps = 0
+    @Volatile private var vulkanFirstFrame = false
     private var fpsFrames = 0
     private var fpsWindowStart = 0L
     private var starting = false
@@ -164,7 +165,10 @@ class StretchActivity : Activity() {
                         fpsWindowStart = now
                     }
                 }
-                if (vulkanReady) VulkanNative.render(width, height, rgba)
+                if (vulkanReady && VulkanNative.render(width, height, rgba) && !vulkanFirstFrame) {
+                    vulkanFirstFrame = true
+                    runOnUiThread { hideLoading() }
+                }
             }, { error ->
                 runOnUiThread { if (!isFinishing) Toast.makeText(this, "Vulkan frame: ${error.message}", Toast.LENGTH_SHORT).show() }
             })
@@ -193,9 +197,9 @@ class StretchActivity : Activity() {
             glView = GLSurfaceView(this)
             renderer.glView = glView
             // ANGLE is selected by Android per-package driver settings at process startup.
-        // This view still creates an EGL/OpenGL ES context through the selected driver.
-        // AUTO and ANGLE request the highest supported GLES major version; the driver
-        // chooses the available 3.x minor version (3.0, 3.1 or 3.2).
+            // This view still creates an EGL/OpenGL ES context through the selected driver.
+            // AUTO and ANGLE request the highest supported GLES major version; the driver
+            // chooses the available 3.x minor version (3.0, 3.1 or 3.2).
         val supportedGlesMajor = ((getSystemService(ACTIVITY_SERVICE) as ActivityManager)
             .deviceConfigurationInfo.reqGlEsVersion shr 16) and 0xffff
         val requestedGlesMajor = when (renderBackend) {
@@ -299,6 +303,7 @@ class StretchActivity : Activity() {
     private fun initializeVulkanSurface(surface: android.view.Surface) {
         vulkanSurface = surface
         vulkanReady = false
+        vulkanFirstFrame = false
         worker.execute {
             val result = VulkanNative.create(surface, vw, vh, fitMode)
             ui.post {

@@ -27,6 +27,7 @@ internal class VulkanFrameReader(
     private val frameWidth = width.coerceAtLeast(1)
     private val frameHeight = height.coerceAtLeast(1)
     private val closed = AtomicBoolean(false)
+    private val rgbaBuffer = ByteArray(frameWidth * frameHeight * 4)
     private val thread = HandlerThread("StretchPlay-VulkanFrames").apply { start() }
     private val handler = Handler(thread.looper)
     private val reader = ImageReader.newInstance(
@@ -52,7 +53,8 @@ internal class VulkanFrameReader(
                     image.width,
                     image.height,
                     plane.rowStride,
-                    plane.pixelStride
+                    plane.pixelStride,
+                    rgbaBuffer
                 )
                 if (!closed.get()) onFrame(image.width, image.height, rgba)
             } catch (t: Throwable) {
@@ -76,9 +78,10 @@ internal class VulkanFrameReader(
         height: Int,
         rowStride: Int,
         pixelStride: Int,
+        output: ByteArray,
     ): ByteArray {
         require(pixelStride >= 4) { "Unsupported RGBA pixel stride: $pixelStride" }
-        val output = ByteArray(width * height * 4)
+        require(output.size >= width * height * 4) { "RGBA frame exceeds the allocated buffer" }
         val input = source.duplicate()
         val base = input.position()
         for (y in 0 until height) {

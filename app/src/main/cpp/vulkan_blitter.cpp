@@ -499,7 +499,6 @@ VulkanBlitter gRenderer;
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_stretchplay_VulkanNative_nativeProbe(JNIEnv* env, jobject) {
-    uint32_t count = 0;
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "StretchPlay";
     app.apiVersion = VK_API_VERSION_1_0;
@@ -507,21 +506,73 @@ Java_com_stretchplay_VulkanNative_nativeProbe(JNIEnv* env, jobject) {
     ci.pApplicationInfo = &app;
     VkInstance instance = VK_NULL_HANDLE;
     VkResult result = vkCreateInstance(&ci, nullptr, &instance);
-    if (result != VK_SUCCESS) return env->NewStringUTF(("ERROR|vkCreateInstance|" + std::to_string(result)).c_str());
+    if (result != VK_SUCCESS) {
+        return env->NewStringUTF(("ERROR|vkCreateInstance|" + std::to_string(result)).c_str());
+    }
+
+    uint32_t count = 0;
     result = vkEnumeratePhysicalDevices(instance, &count, nullptr);
     if (result != VK_SUCCESS || count == 0) {
         vkDestroyInstance(instance, nullptr);
         return env->NewStringUTF("UNAVAILABLE|No Vulkan physical device reported");
     }
     std::vector<VkPhysicalDevice> devices(count);
-    vkEnumeratePhysicalDevices(instance, &count, devices.data());
-    VkPhysicalDeviceProperties props{};
-    vkGetPhysicalDeviceProperties(devices[0], &props);
-    std::string name = props.deviceName;
-    for (char& c : name) if (c == '|') c = ' ';
+    result = vkEnumeratePhysicalDevices(instance, &count, devices.data());
+    if (result != VK_SUCCESS) {
+        vkDestroyInstance(instance, nullptr);
+        return env->NewStringUTF("ERROR|vkEnumeratePhysicalDevices");
+    }
+
+    VkPhysicalDevice selected = VK_NULL_HANDLE;
+    VkPhysicalDeviceProperties selectedProperties{};
+    for (VkPhysicalDevice candidate : devices) {
+        uint32_t extensionCount = 0;
+        if (vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extensionCount, nullptr) != VK_SUCCESS) continue;
+        std::vector<VkExtensionProperties> extensions(extensionCount);
+        if (vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extensionCount, extensions.data()) != VK_SUCCESS) continue;
+        bool hasSwapchain = false;
+        for (const auto& extension : extensions) {
+            if (std::strcmp(extension.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0) {
+                hasSwapchain = true;
+                break;
+            }
+        }
+        if (!hasSwapchain) continue;
+
+        VkFormatProperties sourceFormat{};
+        vkGetPhysicalDeviceFormatProperties(candidate, VK_FORMAT_R8G8B8A8_UNORM, &sourceFormat);
+        const VkFormatFeatureFlags required =
+            VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        if ((sourceFormat.optimalTilingFeatures & required) != required) continue;
+
+        uint32_t familyCount = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, nullptr);
+        std::vector<VkQueueFamilyProperties> families(familyCount);
+        vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, families.data());
+        bool hasGraphics = false;
+        for (const auto& family : families) {
+            if (family.queueCount > 0 && (family.queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+                hasGraphics = true;
+                break;
+            }
+        }
+        if (!hasGraphics) continue;
+
+        selected = candidate;
+        vkGetPhysicalDeviceProperties(candidate, &selectedProperties);
+        break;
+    }
+
+    if (selected == VK_NULL_HANDLE) {
+        vkDestroyInstance(instance, nullptr);
+        return env->NewStringUTF("UNAVAILABLE|No Vulkan device supports swapchain, graphics queue and RGBA blit");
+    }
+
+    std::string name = selectedProperties.deviceName;
+    for (char& c : name) if (c == '|' || c == '\n' || c == '\r') c = ' ';
     std::string report = "OK|" + std::to_string(count) + "|" + name + "|" +
-        std::to_string(VK_VERSION_MAJOR(props.apiVersion)) + "." +
-        std::to_string(VK_VERSION_MINOR(props.apiVersion));
+        std::to_string(VK_VERSION_MAJOR(selectedProperties.apiVersion)) + "." +
+        std::to_string(VK_VERSION_MINOR(selectedProperties.apiVersion));
     vkDestroyInstance(instance, nullptr);
     return env->NewStringUTF(report.c_str());
 }

@@ -129,7 +129,7 @@ class StretchActivity : Activity() {
         rate = intent.getIntExtra(EXTRA_RATE, 60)
         fitMode = intent.getStringExtra(EXTRA_DISPLAY_MODE) == "FIT"
         renderBackend = intent.getStringExtra(EXTRA_RENDER_BACKEND) ?: "AUTO"
-        if (renderBackend !in setOf("AUTO", "GLES2", "GLES3")) renderBackend = "AUTO"
+        if (renderBackend !in setOf("AUTO", "GLES2", "GLES3", "ANGLE")) renderBackend = "AUTO"
         val isGame = intent.getBooleanExtra(EXTRA_IS_GAME, true)
         val appOrientation = intent.getStringExtra(EXTRA_ORIENTATION) ?: "LANDSCAPE"
         requestedOrientation = if (isGame) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -148,15 +148,15 @@ class StretchActivity : Activity() {
         renderer = GameRenderer(vw, vh, fitMode, { s -> onGlSurface(s) }, { runOnUiThread { hideLoading() } })
         glView = GLSurfaceView(this)
         renderer.glView = glView
-        // AUTO requests the highest supported GLES major version. The current
-        // renderer uses GLES2-compatible calls, which also run in a GLES3 context.
-        // GLSurfaceView requests the major version; the driver chooses the available
-        // 3.x minor version (3.0, 3.1 or 3.2).
+        // ANGLE is selected by Android per-package driver settings at process startup.
+        // This view still creates an EGL/OpenGL ES context through the selected driver.
+        // AUTO and ANGLE request the highest supported GLES major version; the driver
+        // chooses the available 3.x minor version (3.0, 3.1 or 3.2).
         val supportedGlesMajor = ((getSystemService(ACTIVITY_SERVICE) as ActivityManager)
             .deviceConfigurationInfo.reqGlEsVersion shr 16) and 0xffff
         val requestedGlesMajor = when (renderBackend) {
             "GLES2" -> 2
-            "GLES3" -> if (supportedGlesMajor >= 3) 3 else 2
+            "GLES3", "ANGLE" -> if (supportedGlesMajor >= 3) 3 else 2
             else -> if (supportedGlesMajor >= 3) 3 else 2
         }
         glView.setEGLContextClientVersion(requestedGlesMajor)

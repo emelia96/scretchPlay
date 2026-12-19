@@ -798,7 +798,10 @@ class MainActivity : Activity() {
             else -> min(quality, shortSide)
         }
         val h = shortEdge.coerceAtLeast(2)
-        val size = ((h.toLong() * rw / rh).toInt() / 2 * 2).coerceAtLeast(2) to (h / 2 * 2).coerceAtLeast(2)
+        val width = ((h.toLong() * rw / rh).toInt() / 2 * 2).coerceAtLeast(2)
+        val height = (h / 2 * 2).coerceAtLeast(2)
+        if (width !in 200..4000 || height !in 200..4000) return null
+        val size = width to height
         val app = allApps.firstOrNull { it.component == selected }
         return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size
     }

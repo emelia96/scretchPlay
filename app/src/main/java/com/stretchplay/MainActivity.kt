@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private var renderBackend = "AUTO" // AUTO selects the highest supported OpenGL ES major version
     private lateinit var renderHint: TextView
     private lateinit var vulkanStatus: TextView
+    private var vulkanAvailable = false
     private var rootOk: Boolean? = null
 
     private val allApps = ArrayList<AppEntry>()
@@ -384,7 +385,8 @@ class MainActivity : Activity() {
         card.addView(W.label(this, L.t("renderer_backend")))
         card.addView(chipRow(RENDER_OPTIONS.map { option ->
             val active = option.first in ACTIVE_RENDER_BACKENDS &&
-                (option.first != "GLES3" || supportedGlesVersion().first >= 3)
+                (option.first != "GLES3" || supportedGlesVersion().first >= 3) &&
+                (option.first != "VULKAN" || vulkanAvailable)
             W.chip(this, L.t(option.second)) {
                 if (active) selectRenderer(option.first)
             }.also { chip ->
@@ -418,21 +420,28 @@ class MainActivity : Activity() {
     private fun updateVulkanStatus(report: String) {
         if (!::vulkanStatus.isInitialized) return
         val fields = report.split('|')
+        vulkanAvailable = fields.firstOrNull() == "OK"
         vulkanStatus.text = when (fields.firstOrNull()) {
             "OK" -> {
                 val deviceCount = fields.getOrNull(1)?.toIntOrNull() ?: 0
                 val deviceName = fields.getOrNull(2) ?: "Unknown Vulkan device"
                 val apiVersion = fields.getOrNull(3) ?: "?"
-                val ahb = fields.getOrNull(4) == "AHB_IMPORT"
-                L.f(
-                    if (ahb) "renderer_vulkan_ready_probe" else "renderer_vulkan_no_ahb",
-                    deviceName, apiVersion, deviceCount
-                )
+                L.f("renderer_vulkan_available", deviceName, apiVersion, deviceCount)
             }
             "UNAVAILABLE" -> L.f("renderer_vulkan_unavailable", fields.drop(1).joinToString("|"))
             "ERROR" -> L.f("renderer_vulkan_error", fields.drop(1).joinToString("|"))
             else -> L.f("renderer_vulkan_unavailable", report)
         }
+        renderChips.firstOrNull { it.first == "VULKAN" }?.second?.let { chip ->
+            chip.isEnabled = vulkanAvailable
+            chip.alpha = if (vulkanAvailable) 1f else 0.38f
+        }
+        if (!vulkanAvailable && renderBackend == "VULKAN") {
+            renderBackend = "AUTO"
+            prefs.edit().putString("renderBackend", renderBackend).apply()
+        }
+        refreshChips()
+        updateRendererHint()
     }
 
     private fun selectRenderer(option: String) {
@@ -480,6 +489,7 @@ class MainActivity : Activity() {
             "GLES2" -> "OpenGL ES 2.0"
             "GLES3" -> "OpenGL ES 3.x"
             "ANGLE" -> "ANGLE (Android system driver)"
+            "VULKAN" -> "Vulkan native blit renderer"
             else -> "Auto → OpenGL ES " + if (supported.first >= 3) "3.x" else "2.0"
         }
         renderHint.text = if (renderBackend == "ANGLE") L.t("renderer_angle_restart")
@@ -1477,12 +1487,12 @@ class MainActivity : Activity() {
         private val QUALITIES = listOf(540, 720, 900, 1080, 0)
         private val DPIS = listOf("AUTO", "240", "320", "400", "480", "CUSTOM")
         private val ENGINES = listOf("root", "adb", "shizuku")
-        private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES2", "GLES3", "ANGLE")
+        private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES2", "GLES3", "ANGLE", "VULKAN")
         private val RENDER_OPTIONS = listOf(
             "AUTO" to "renderer_auto",
             "GLES2" to "renderer_gles2",
             "GLES3" to "renderer_gles3",
-            "VULKAN" to "renderer_vulkan_soon",
+            "VULKAN" to "renderer_vulkan",
             "ANGLE" to "renderer_angle"
         )
     }

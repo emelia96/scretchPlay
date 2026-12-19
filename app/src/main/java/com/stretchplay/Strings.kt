@@ -67,6 +67,8 @@ object L {
         "dpi" to ("DPI" to "DPI"),
         "native" to ("NATIVE" to "ASLI"),
         "custom" to ("CUSTOM" to "KUSTOM"),
+        "custom_ratio" to ("CUSTOM ASPECT RATIO (W:H)" to "RASIO KUSTOM (L:T)"),
+        "custom_resolution" to ("CUSTOM RESOLUTION (REFERENCE SIZE)" to "RESOLUSI KUSTOM (UKURAN ACUAN)"),
         "auto" to ("AUTO" to "OTOMATIS"),
         "games" to ("GAMES" to "GAME"),
         "all_apps" to ("ALL APPS" to "SEMUA APP"),

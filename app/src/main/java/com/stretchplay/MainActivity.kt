@@ -2,6 +2,7 @@ package com.stretchplay
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.ClipData
@@ -67,7 +68,7 @@ class MainActivity : Activity() {
     private var displayMode = "STRETCH" // STRETCH or FIT
     private lateinit var orientationBox: LinearLayout
     private var engine = "" // "", root, adb, shizuku
-    private var renderBackend = "AUTO" // AUTO currently resolves to the OpenGL ES 2.0 path
+    private var renderBackend = "AUTO" // AUTO selects the highest supported OpenGL ES major version
     private lateinit var renderHint: TextView
     private var rootOk: Boolean? = null
 
@@ -369,11 +370,20 @@ class MainActivity : Activity() {
         card.addView(resultText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
     }
 
+    private fun supportedGlesVersion(): Pair<Int, Int> {
+        val info = (getSystemService(ACTIVITY_SERVICE) as ActivityManager).deviceConfigurationInfo
+        val version = info.reqGlEsVersion
+        val major = (version shr 16) and 0xffff
+        val minor = (version shr 8) and 0xff
+        return if (major >= 2) major to minor else 2 to 0
+    }
+
     private fun buildRendererSection(parent: LinearLayout) {
         val card = sectionCard(parent, "03", L.t("sec_renderer"))
         card.addView(W.label(this, L.t("renderer_backend")))
         card.addView(chipRow(RENDER_OPTIONS.map { option ->
-            val active = option.first in ACTIVE_RENDER_BACKENDS
+            val active = option.first in ACTIVE_RENDER_BACKENDS &&
+                (option.first != "GLES3" || supportedGlesVersion().first >= 3)
             W.chip(this, L.t(option.second)) {
                 if (active) {
                     renderBackend = option.first
@@ -399,9 +409,14 @@ class MainActivity : Activity() {
 
     private fun updateRendererHint() {
         if (!::renderHint.isInitialized) return
-        val vulkan = if (packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL))
-            L.t("renderer_vulkan_detected") else L.t("renderer_vulkan_unknown")
-        renderHint.text = L.f("renderer_hint", if (renderBackend == "GLES") "OpenGL ES 2.0" else "Auto → OpenGL ES 2.0", vulkan)
+        val supported = supportedGlesVersion()
+        val maxVersion = supported.first.toString() + "." + supported.second.toString()
+        val active = when (renderBackend) {
+            "GLES2" -> "OpenGL ES 2.0"
+            "GLES3" -> "OpenGL ES 3.x"
+            else -> "Auto → OpenGL ES " + if (supported.first >= 3) "3.x" else "2.0"
+        }
+        renderHint.text = L.f("renderer_hint", active, maxVersion)
     }
 
     private fun buildGameSection(parent: LinearLayout) {
@@ -1395,10 +1410,11 @@ class MainActivity : Activity() {
         private val QUALITIES = listOf(540, 720, 900, 1080, 0)
         private val DPIS = listOf("AUTO", "240", "320", "400", "480", "CUSTOM")
         private val ENGINES = listOf("root", "adb", "shizuku")
-        private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES")
+        private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES2", "GLES3")
         private val RENDER_OPTIONS = listOf(
             "AUTO" to "renderer_auto",
-            "GLES" to "renderer_gles",
+            "GLES2" to "renderer_gles2",
+            "GLES3" to "renderer_gles3",
             "VULKAN" to "renderer_vulkan_soon",
             "ANGLE" to "renderer_angle_soon"
         )

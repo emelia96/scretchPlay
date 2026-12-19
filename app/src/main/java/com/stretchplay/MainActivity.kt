@@ -385,11 +385,7 @@ class MainActivity : Activity() {
             val active = option.first in ACTIVE_RENDER_BACKENDS &&
                 (option.first != "GLES3" || supportedGlesVersion().first >= 3)
             W.chip(this, L.t(option.second)) {
-                if (active) {
-                    renderBackend = option.first
-                    prefs.edit().putString("renderBackend", renderBackend).apply()
-                    refreshChips()
-                }
+                if (active) selectRenderer(option.first)
             }.also { chip ->
                 if (!active) {
                     chip.isEnabled = false
@@ -407,6 +403,43 @@ class MainActivity : Activity() {
         updateRendererHint()
     }
 
+    private fun selectRenderer(option: String) {
+        val changingSystemDriver = option == "ANGLE" || renderBackend == "ANGLE"
+        if (!changingSystemDriver) {
+            renderBackend = option
+            prefs.edit().putString("renderBackend", renderBackend).apply()
+            refreshChips()
+            return
+        }
+        if (!engineReady()) {
+            toast(L.t("renderer_engine_required"))
+            return
+        }
+        val driver = when (option) {
+            "ANGLE" -> "angle"
+            "AUTO" -> "default"
+            else -> "native"
+        }
+        toast(L.t("renderer_driver_applying"))
+        Thread {
+            val result = runCatching { RendererDriverController.setDriver(this, engine, driver) }
+            runOnUiThread {
+                result.onSuccess {
+                    renderBackend = option
+                    prefs.edit().putString("renderBackend", renderBackend).apply()
+                    refreshChips()
+                    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle(L.t("renderer_restart_title"))
+                        .setMessage(L.t("renderer_restart_message"))
+                        .setPositiveButton(L.t("close"), null)
+                        .show()
+                }.onFailure {
+                    toast(L.f("renderer_driver_failed", it.message ?: it.toString()))
+                }
+            }
+        }.start()
+    }
+
     private fun updateRendererHint() {
         if (!::renderHint.isInitialized) return
         val supported = supportedGlesVersion()
@@ -414,9 +447,11 @@ class MainActivity : Activity() {
         val active = when (renderBackend) {
             "GLES2" -> "OpenGL ES 2.0"
             "GLES3" -> "OpenGL ES 3.x"
+            "ANGLE" -> "ANGLE (Android system driver)"
             else -> "Auto → OpenGL ES " + if (supported.first >= 3) "3.x" else "2.0"
         }
-        renderHint.text = L.f("renderer_hint", active, maxVersion)
+        renderHint.text = if (renderBackend == "ANGLE") L.t("renderer_angle_restart")
+            else L.f("renderer_hint", active, maxVersion)
     }
 
     private fun buildGameSection(parent: LinearLayout) {
@@ -1410,13 +1445,13 @@ class MainActivity : Activity() {
         private val QUALITIES = listOf(540, 720, 900, 1080, 0)
         private val DPIS = listOf("AUTO", "240", "320", "400", "480", "CUSTOM")
         private val ENGINES = listOf("root", "adb", "shizuku")
-        private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES2", "GLES3")
+        private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES2", "GLES3", "ANGLE")
         private val RENDER_OPTIONS = listOf(
             "AUTO" to "renderer_auto",
             "GLES2" to "renderer_gles2",
             "GLES3" to "renderer_gles3",
             "VULKAN" to "renderer_vulkan_soon",
-            "ANGLE" to "renderer_angle_soon"
+            "ANGLE" to "renderer_angle"
         )
     }
 }

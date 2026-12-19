@@ -81,9 +81,12 @@ class MainActivity : Activity() {
     private val licenseStatusHandler = Handler(Looper.getMainLooper())
     private val licenseStatusUpdater = object : Runnable { override fun run() { updateLicenseCountdown(); licenseStatusHandler.postDelayed(this, 60_000L) } }
     private lateinit var resultText: TextView
-    private lateinit var customRow: LinearLayout
-    private lateinit var customW: EditText
-    private lateinit var customH: EditText
+    private lateinit var customRatioRow: LinearLayout
+    private lateinit var customRatioW: EditText
+    private lateinit var customRatioH: EditText
+    private lateinit var customResolutionRow: LinearLayout
+    private lateinit var customResolutionW: EditText
+    private lateinit var customResolutionH: EditText
     private lateinit var dpiCustomBox: LinearLayout
     private lateinit var appGrid: LinearLayout
     private lateinit var gridNote: TextView
@@ -319,33 +322,27 @@ class MainActivity : Activity() {
 
         card.addView(W.label(this, L.t("resolution")))
         card.addView(chipRow(QUALITIES.map { q ->
-            W.chip(this, if (q == 0) L.t("native") else "${q}P") { quality = q; refreshChips(); updateResult() }
-                .also { qualityChips.add(q to it) }
+            W.chip(this, when (q) { 0 -> L.t("native"); -1 -> L.t("custom"); else -> "${q}P" }) {
+                quality = q; refreshChips(); updateResult()
+            }.also { qualityChips.add(q to it) }
         }))
 
-        customW = numberField(prefs.getInt("customW", 1440))
-        customH = numberField(prefs.getInt("customH", 1080))
+        customRatioW = numberField(prefs.getInt("customRatioW", 20))
+        customRatioH = numberField(prefs.getInt("customRatioH", 9))
+        customResolutionW = numberField(prefs.getInt("customResolutionW", prefs.getInt("customW", 1440)))
+        customResolutionH = numberField(prefs.getInt("customResolutionH", prefs.getInt("customH", 1080)))
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) = updateResult()
         }
-        customW.addTextChangedListener(watcher)
-        customH.addTextChangedListener(watcher)
-        customRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, 0)
-            addView(customW, LinearLayout.LayoutParams(0, dp(46), 1f))
-            addView(TextView(this@MainActivity).apply {
-                text = "×"
-                textSize = 18f
-                setTextColor(C.SUB)
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(dp(32), WRAP_CONTENT))
-            addView(customH, LinearLayout.LayoutParams(0, dp(46), 1f))
-        }
-        card.addView(customRow)
+        listOf(customRatioW, customRatioH, customResolutionW, customResolutionH).forEach { it.addTextChangedListener(watcher) }
+        customRatioRow = dimensionInputRow(customRatioW, customRatioH)
+        customResolutionRow = dimensionInputRow(customResolutionW, customResolutionH)
+        card.addView(W.label(this, L.t("custom_ratio")))
+        card.addView(customRatioRow)
+        card.addView(W.label(this, L.t("custom_resolution")))
+        card.addView(customResolutionRow)
 
         card.addView(W.label(this, L.t("refresh")))
         card.addView(chipRow(rates.map { r ->
@@ -772,16 +769,26 @@ class MainActivity : Activity() {
     // ---- state ----
 
     private fun currentSize(): Pair<Int, Int>? {
-        val size = if (ratio == "CUSTOM") {
-            val w = customW.text.toString().toIntOrNull() ?: return null
-            val h = customH.text.toString().toIntOrNull() ?: return null
-            if (w !in 200..4000 || h !in 200..4000) return null
+        val (rw, rh) = if (ratio == "CUSTOM") {
+            val w = customRatioW.text.toString().toIntOrNull() ?: return null
+            val h = customRatioH.text.toString().toIntOrNull() ?: return null
+            if (w !in 1..100 || h !in 1..100) return null
             w to h
         } else {
-            val (rw, rh) = ratio.split(":").map { it.toInt() }
-            val h = if (quality == 0) shortSide else min(quality, shortSide)
-            (h * rw / rh) / 2 * 2 to h
+            ratio.split(":").map { it.toInt() }.let { it[0] to it[1] }
         }
+        val shortEdge = when (quality) {
+            0 -> shortSide
+            -1 -> {
+                val w = customResolutionW.text.toString().toIntOrNull() ?: return null
+                val h = customResolutionH.text.toString().toIntOrNull() ?: return null
+                if (w !in 200..4000 || h !in 200..4000) return null
+                min(w, h)
+            }
+            else -> min(quality, shortSide)
+        }
+        val h = shortEdge.coerceAtLeast(2)
+        val size = ((h.toLong() * rw / rh).toInt() / 2 * 2).coerceAtLeast(2) to (h / 2 * 2).coerceAtLeast(2)
         val app = allApps.firstOrNull { it.component == selected }
         return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size
     }
@@ -794,10 +801,7 @@ class MainActivity : Activity() {
 
     private fun refreshChips() {
         ratioChips.forEach { (k, v) -> W.style(this, v, k == ratio) }
-        qualityChips.forEach { (k, v) ->
-            W.style(this, v, k == quality && ratio != "CUSTOM")
-            v.alpha = if (ratio == "CUSTOM") 0.35f else 1f
-        }
+        qualityChips.forEach { (k, v) -> W.style(this, v, k == quality) }
         rateChips.forEach { (k, v) -> W.style(this, v, k == rate) }
         dpiChips.forEach { (k, v) -> W.style(this, v, k == dpiChoice) }
         filterChips.forEach { (k, v) -> W.style(this, v, k == gamesOnly) }
@@ -805,7 +809,8 @@ class MainActivity : Activity() {
         renderChips.forEach { (k, v) -> W.style(this, v, k == renderBackend) }
         updateRendererHint()
         displayModeChips.forEach { (k, v) -> W.style(this, v, k == displayMode) }
-        customRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
+        customRatioRow.visibility = if (ratio == "CUSTOM") View.VISIBLE else View.GONE
+        customResolutionRow.visibility = if (quality == -1) View.VISIBLE else View.GONE
         dpiCustomBox.visibility = if (dpiChoice == "CUSTOM") View.VISIBLE else View.GONE
         adbRow.visibility = if (engine == "adb") View.VISIBLE else View.GONE
         engineHint.text = when (engine) {
@@ -1035,8 +1040,10 @@ class MainActivity : Activity() {
             .putString("app", comp).putBoolean("gamesOnly", gamesOnly)
             .putString("appOrientation", appOrientation)
             .putString("displayMode", displayMode)
-            .putInt("customW", customW.text.toString().toIntOrNull() ?: 1440)
-            .putInt("customH", customH.text.toString().toIntOrNull() ?: 1080)
+            .putInt("customRatioW", customRatioW.text.toString().toIntOrNull() ?: 20)
+            .putInt("customRatioH", customRatioH.text.toString().toIntOrNull() ?: 9)
+            .putInt("customResolutionW", customResolutionW.text.toString().toIntOrNull() ?: 1440)
+            .putInt("customResolutionH", customResolutionH.text.toString().toIntOrNull() ?: 1080)
             .apply()
         showLicenseDialog(comp, size)
     }
@@ -1471,6 +1478,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun dimensionInputRow(widthField: EditText, heightField: EditText): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(10))
+            addView(widthField, LinearLayout.LayoutParams(0, dp(46), 1f))
+            addView(TextView(this@MainActivity).apply {
+                text = "×"
+                textSize = 18f
+                setTextColor(C.SUB)
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(32), WRAP_CONTENT))
+            addView(heightField, LinearLayout.LayoutParams(0, dp(46), 1f))
+        }
+
     private fun numberField(value: Int) = EditText(this).apply {
         inputType = InputType.TYPE_CLASS_NUMBER
         setSingleLine()
@@ -1489,7 +1511,7 @@ class MainActivity : Activity() {
         private const val LICENSE_API = "https://displaystretch-license-api.emelias297.workers.dev"
         private const val COLUMNS = 4
         private val RATIOS = listOf("4:3", "16:10", "16:9", "CUSTOM")
-        private val QUALITIES = listOf(540, 720, 900, 1080, 0)
+        private val QUALITIES = listOf(540, 720, 900, 1080, 0, -1)
         private val DPIS = listOf("AUTO", "240", "320", "400", "480", "CUSTOM")
         private val ENGINES = listOf("root", "adb", "shizuku")
         private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES2", "GLES3", "ANGLE", "VULKAN")

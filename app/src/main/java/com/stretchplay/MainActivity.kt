@@ -492,8 +492,11 @@ class MainActivity : Activity() {
             "VULKAN" -> "Vulkan native blit renderer"
             else -> "Auto → OpenGL ES " + if (supported.first >= 3) "3.x" else "2.0"
         }
-        renderHint.text = if (renderBackend == "ANGLE") L.t("renderer_angle_restart")
-            else L.f("renderer_hint", active, maxVersion)
+        renderHint.text = when (renderBackend) {
+            "ANGLE" -> L.t("renderer_angle_restart")
+            "VULKAN" -> L.t("renderer_vulkan_hint")
+            else -> L.f("renderer_hint", active, maxVersion)
+        }
     }
 
     private fun buildGameSection(parent: LinearLayout) {

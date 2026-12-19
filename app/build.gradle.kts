@@ -6,12 +6,12 @@ plugins {
 android {
     namespace = "com.stretchplay"
     compileSdk = 34
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.stretchplay"
         minSdk = 29
         targetSdk = 34
-        ndkVersion = "26.3.11579264"
         versionCode = 14
         versionName = "1.0.4"
     }

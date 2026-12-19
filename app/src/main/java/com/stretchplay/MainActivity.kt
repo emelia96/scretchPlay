@@ -86,9 +86,7 @@ class MainActivity : Activity() {
     private lateinit var customRatioW: EditText
     private lateinit var customRatioH: EditText
     private lateinit var customResolutionBox: LinearLayout
-    private lateinit var customResolutionRow: LinearLayout
-    private lateinit var customResolutionW: EditText
-    private lateinit var customResolutionH: EditText
+    private lateinit var customResolutionValue: EditText
     private lateinit var dpiCustomBox: LinearLayout
     private lateinit var appGrid: LinearLayout
     private lateinit var gridNote: TextView
@@ -340,25 +338,26 @@ class MainActivity : Activity() {
 
         customRatioW = numberField(prefs.getInt("customRatioW", 20))
         customRatioH = numberField(prefs.getInt("customRatioH", 9))
-        customResolutionW = numberField(prefs.getInt("customResolutionW", prefs.getInt("customW", 1440)))
-        customResolutionH = numberField(prefs.getInt("customResolutionH", prefs.getInt("customH", 1080)))
+        val legacyCustomResolution = if (prefs.contains("customResolutionW") || prefs.contains("customResolutionH")) {
+            min(prefs.getInt("customResolutionW", 1440), prefs.getInt("customResolutionH", 1080))
+        } else 1440
+        customResolutionValue = numberField(prefs.getInt("customResolutionValue", legacyCustomResolution))
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) = updateResult()
         }
-        listOf(customRatioW, customRatioH, customResolutionW, customResolutionH).forEach { it.addTextChangedListener(watcher) }
+        listOf(customRatioW, customRatioH, customResolutionValue).forEach { it.addTextChangedListener(watcher) }
         customRatioRow = dimensionInputRow(customRatioW, customRatioH)
         customRatioBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(W.label(this@MainActivity, L.t("custom_ratio")))
             addView(customRatioRow)
         }
-        customResolutionRow = dimensionInputRow(customResolutionW, customResolutionH)
         customResolutionBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(W.label(this@MainActivity, L.t("custom_resolution")))
-            addView(customResolutionRow)
+            addView(customResolutionValue, LinearLayout.LayoutParams(MATCH_PARENT, dp(46)))
         }
         card.addView(customRatioBox)
         card.addView(customResolutionBox)
@@ -791,7 +790,7 @@ class MainActivity : Activity() {
         val (rw, rh) = if (ratio == "CUSTOM") {
             val w = customRatioW.text.toString().toIntOrNull() ?: return null
             val h = customRatioH.text.toString().toIntOrNull() ?: return null
-            if (w !in 1..100 || h !in 1..100) return null
+            if (w !in 1..8192 || h !in 1..8192) return null
             w to h
         } else {
             ratio.split(":").map { it.toInt() }.let { it[0] to it[1] }
@@ -799,17 +798,22 @@ class MainActivity : Activity() {
         val shortEdge = when (quality) {
             0 -> shortSide
             -1 -> {
-                val w = customResolutionW.text.toString().toIntOrNull() ?: return null
-                val h = customResolutionH.text.toString().toIntOrNull() ?: return null
-                if (w !in 200..4000 || h !in 200..4000) return null
-                min(w, h)
+                val value = customResolutionValue.text.toString().toIntOrNull() ?: return null
+                if (value !in 200..8192) return null
+                value
             }
-            else -> min(quality, shortSide)
+            else -> quality.coerceAtLeast(2)
         }
-        val h = shortEdge.coerceAtLeast(2)
-        val width = ((h.toLong() * rw / rh).toInt() / 2 * 2).coerceAtLeast(2)
-        val height = (h / 2 * 2).coerceAtLeast(2)
-        if (width !in 200..4000 || height !in 200..4000) return null
+        val width: Int
+        val height: Int
+        if (rw >= rh) {
+            height = (shortEdge / 2 * 2).coerceAtLeast(2)
+            width = ((height.toLong() * rw / rh).toInt() / 2 * 2).coerceAtLeast(2)
+        } else {
+            width = (shortEdge / 2 * 2).coerceAtLeast(2)
+            height = ((width.toLong() * rh / rw).toInt() / 2 * 2).coerceAtLeast(2)
+        }
+        if (width !in 2..8192 || height !in 2..8192 || width.toLong() * height > 24_000_000L) return null
         val size = width to height
         val app = allApps.firstOrNull { it.component == selected }
         return if (app?.game == false && appOrientation == "PORTRAIT") size.second to size.first else size
@@ -849,7 +853,7 @@ class MainActivity : Activity() {
             resultText.text = L.t("invalid_size")
             resultText.setTextColor(C.DANGER)
         } else {
-            resultText.text = "${size.first} × ${size.second} · ${rate}HZ · ${currentDpi(size.second)} DPI"
+            resultText.text = "${size.first} × ${size.second} · ${rate}HZ · ${currentDpi(min(size.first, size.second))} DPI"
             resultText.setTextColor(C.TEXT)
         }
     }
@@ -1064,8 +1068,7 @@ class MainActivity : Activity() {
             .putString("displayMode", displayMode)
             .putInt("customRatioW", customRatioW.text.toString().toIntOrNull() ?: 20)
             .putInt("customRatioH", customRatioH.text.toString().toIntOrNull() ?: 9)
-            .putInt("customResolutionW", customResolutionW.text.toString().toIntOrNull() ?: 1440)
-            .putInt("customResolutionH", customResolutionH.text.toString().toIntOrNull() ?: 1080)
+            .putInt("customResolutionValue", customResolutionValue.text.toString().toIntOrNull() ?: 1440)
             .apply()
         showLicenseDialog(comp, size)
     }
@@ -1544,7 +1547,7 @@ class MainActivity : Activity() {
         private const val LICENSE_API = "https://displaystretch-license-api.emelias297.workers.dev"
         private const val COLUMNS = 4
         private val RATIOS = listOf("4:3", "16:10", "16:9", "CUSTOM")
-        private val QUALITIES = listOf(540, 720, 900, 1080, 0, -1)
+        private val QUALITIES = listOf(540, 720, 900, 940, 1080, 1440, 1920, 2560, 0, -1)
         private val DPIS = listOf("AUTO", "240", "320", "400", "480", "CUSTOM")
         private val ENGINES = listOf("root", "adb", "shizuku")
         private val ACTIVE_RENDER_BACKENDS = setOf("AUTO", "GLES2", "GLES3", "ANGLE", "VULKAN")

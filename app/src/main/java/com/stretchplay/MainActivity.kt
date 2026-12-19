@@ -450,6 +450,7 @@ class MainActivity : Activity() {
             renderBackend = option
             prefs.edit().putString("renderBackend", renderBackend).apply()
             refreshChips()
+            updateRendererHint()
             return
         }
         if (!engineReady()) {
@@ -469,6 +470,7 @@ class MainActivity : Activity() {
                     renderBackend = option
                     prefs.edit().putString("renderBackend", renderBackend).apply()
                     refreshChips()
+                    updateRendererHint()
                     AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                         .setTitle(L.t("renderer_restart_title"))
                         .setMessage(L.t("renderer_restart_message"))

@@ -186,8 +186,9 @@ struct VulkanBlitter {
         vkGetPhysicalDeviceProperties(physical, &properties);
         VkFormatProperties srcProps{};
         vkGetPhysicalDeviceFormatProperties(physical, VK_FORMAT_R8G8B8A8_UNORM, &srcProps);
-        if (!(srcProps.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT)) {
-            setError("GPU cannot blit from RGBA8 input images");
+        if (!(srcProps.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
+            !(srcProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
+            setError("GPU cannot linearly blit from RGBA8 input images");
             return false;
         }
 
@@ -225,6 +226,12 @@ struct VulkanBlitter {
         if (!createSwapchain()) return false;
         ready = true;
         return true;
+    }
+
+    bool recreateSwapchain() {
+        if (device) vkDeviceWaitIdle(device);
+        destroySwapchain();
+        return createSwapchain();
     }
 
     bool createSwapchain() {
@@ -357,7 +364,11 @@ struct VulkanBlitter {
         if (!check(vkWaitForFences(device, 1, &frameFence, VK_TRUE, UINT64_MAX), "vkWaitForFences")) return false;
         uint32_t imageIndex = 0;
         VkResult acquired = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, imageAvailable, VK_NULL_HANDLE, &imageIndex);
-        if (acquired == VK_ERROR_OUT_OF_DATE_KHR) { setError("Vulkan swapchain is out of date"); return false; }
+        if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
+            if (!recreateSwapchain()) return false;
+            setError("Vulkan swapchain recreated; waiting for next frame");
+            return false;
+        }
         if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) return check(acquired, "vkAcquireNextImageKHR");
         if (!check(vkResetFences(device, 1, &frameFence), "vkResetFences")) return false;
         if (!check(vkResetCommandBuffer(command, 0), "vkResetCommandBuffer")) return false;
@@ -465,10 +476,15 @@ struct VulkanBlitter {
         present.pSwapchains = &swapchain;
         present.pImageIndices = &imageIndex;
         VkResult presented = vkQueuePresentKHR(queue, &present);
+        // Serialize presentation before reusing the single render-finished semaphore.
+        // This is conservative and can cost throughput; per-image semaphores can replace it
+        // after device testing confirms the frame pacing path.
+        vkQueueWaitIdle(queue);
         sourceLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         swapInitialized[imageIndex] = true;
         if (presented == VK_ERROR_OUT_OF_DATE_KHR || presented == VK_SUBOPTIMAL_KHR) {
-            setError("Vulkan swapchain needs recreation");
+            if (!recreateSwapchain()) return false;
+            setError("Vulkan swapchain recreated; waiting for next frame");
             return false;
         }
         return check(presented, "vkQueuePresentKHR");
